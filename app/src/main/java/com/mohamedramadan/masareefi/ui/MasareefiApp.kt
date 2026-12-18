@@ -266,7 +266,11 @@ private fun MonthTab(viewModel: MainViewModel, goToSettings: () -> Unit) {
                             MaterialTheme.colorScheme.onPrimaryContainer
                         }
                     )
-                    SummaryRow("المبلغ الشهري", data.month?.monthlyAmountCents ?: 0)
+                    SummaryRow(
+                        "المبلغ الشهري",
+                        data.month?.monthlyAmountCents ?: 0,
+                        onClick = goToSettings
+                    )
                     HorizontalDivider()
                     SummaryRow("لسه فواتير ما اتدفعتش", summary.unpaidBillsCents)
                     SummaryRow("هيتبقى بعد دفعها", summary.afterBillsCents, bold = true)
@@ -467,6 +471,9 @@ private fun BillCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                if (paidCents > 0) {
+                    TextButton(onClick = onShowPayments) { Text("الدفعات") }
+                }
                 if (!complete) {
                     TextButton(onClick = onAddPayment) { Text("دفعة") }
                 }
@@ -487,9 +494,34 @@ private fun BillCard(
 }
 
 @Composable
-private fun SummaryRow(label: String, cents: Long, bold: Boolean = false) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, style = MaterialTheme.typography.bodyLarge)
+private fun SummaryRow(
+    label: String,
+    cents: Long,
+    bold: Boolean = false,
+    onClick: (() -> Unit)? = null
+) {
+    val rowModifier = if (onClick != null) {
+        Modifier.fillMaxWidth().clickable { onClick() }
+    } else {
+        Modifier.fillMaxWidth()
+    }
+    Row(
+        rowModifier,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.bodyLarge)
+            if (onClick != null) {
+                Spacer(Modifier.size(6.dp))
+                Icon(
+                    Icons.Filled.Edit,
+                    contentDescription = "تعديل",
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+        }
         Text(
             formatMoney(cents),
             style = MaterialTheme.typography.bodyLarge,
