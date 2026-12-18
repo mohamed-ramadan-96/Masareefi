@@ -1,9 +1,8 @@
 name: Build
 
+# Manual only: nothing runs on a push or on a pull request. The release
+# workflow is manual too, and it never publishes unless publish is switched on.
 on:
-  push:
-    branches: [ main ]
-  pull_request:
   workflow_dispatch:
 
 jobs:
