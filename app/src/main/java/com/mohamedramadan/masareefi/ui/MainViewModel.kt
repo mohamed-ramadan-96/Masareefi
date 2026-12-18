@@ -127,6 +127,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setMonthlyAmount(cents: Long) = viewModelScope.launch {
         repo.setMonthlyAmount(cents)
+        // The amount applies to the current month, so bring that month on
+        // screen: saving it while a past month is open otherwise looks like
+        // nothing happened.
+        val current = repo.ensureMonthsUpToCurrent()
+        _currentPeriod.value = current
+        _selectedPeriod.value = current
     }
 
     fun setMonthStartDay(day: Int) = viewModelScope.launch {
