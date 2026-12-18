@@ -266,6 +266,7 @@ private fun MonthTab(viewModel: MainViewModel, goToSettings: () -> Unit) {
                             MaterialTheme.colorScheme.onPrimaryContainer
                         }
                     )
+                    SummaryRow("المبلغ الشهري", data.month?.monthlyAmountCents ?: 0)
                     HorizontalDivider()
                     SummaryRow("لسه فواتير ما اتدفعتش", summary.unpaidBillsCents)
                     SummaryRow("هيتبقى بعد دفعها", summary.afterBillsCents, bold = true)
