@@ -1,0 +1,1268 @@
+package com.mohamedramadan.masareefi.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Savings
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CardElevation
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TriStateCheckbox
+import androidx.compose.runtime.Composable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
+import com.mohamedramadan.masareefi.data.BillPaymentEntity
+import com.mohamedramadan.masareefi.data.BillTemplateEntity
+import com.mohamedramadan.masareefi.data.FlowEntity
+import com.mohamedramadan.masareefi.data.MonthBillEntity
+import com.mohamedramadan.masareefi.data.VariableExpenseEntity
+import com.mohamedramadan.masareefi.domain.BillState
+import com.mohamedramadan.masareefi.domain.FlowState
+import com.mohamedramadan.masareefi.domain.FlowType
+import com.mohamedramadan.masareefi.domain.MonthSummary
+import com.mohamedramadan.masareefi.domain.billRemainingCents
+import com.mohamedramadan.masareefi.domain.centsToInputText
+import com.mohamedramadan.masareefi.domain.formatMoney
+import com.mohamedramadan.masareefi.domain.isBillComplete
+import com.mohamedramadan.masareefi.domain.parseMoneyToCents
+import com.mohamedramadan.masareefi.domain.parseMonthKey
+import com.mohamedramadan.masareefi.domain.periodLabel
+import com.mohamedramadan.masareefi.domain.savingsBalance
+import com.mohamedramadan.masareefi.domain.summarizeMonth
+import java.time.YearMonth
+
+private enum class Tab(val label: String) {
+    MONTH("الشهر"),
+    HISTORY("السجل"),
+    SAVINGS("التحويشة"),
+    SETTINGS("الإعدادات")
+}
+
+@Composable
+fun MasareefiApp(viewModel: MainViewModel) {
+    var tab by remember { mutableStateOf(Tab.MONTH) }
+
+    Scaffold(
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(
+                    selected = tab == Tab.MONTH,
+                    onClick = { tab = Tab.MONTH },
+                    icon = { Icon(Icons.Filled.CalendarMonth, contentDescription = null) },
+                    label = { Text(Tab.MONTH.label) }
+                )
+                NavigationBarItem(
+                    selected = tab == Tab.HISTORY,
+                    onClick = { tab = Tab.HISTORY },
+                    icon = { Icon(Icons.Filled.History, contentDescription = null) },
+                    label = { Text(Tab.HISTORY.label) }
+                )
+                NavigationBarItem(
+                    selected = tab == Tab.SAVINGS,
+                    onClick = { tab = Tab.SAVINGS },
+                    icon = { Icon(Icons.Filled.Savings, contentDescription = null) },
+                    label = { Text(Tab.SAVINGS.label) }
+                )
+                NavigationBarItem(
+                    selected = tab == Tab.SETTINGS,
+                    onClick = { tab = Tab.SETTINGS },
+                    icon = { Icon(Icons.Filled.Settings, contentDescription = null) },
+                    label = { Text(Tab.SETTINGS.label) }
+                )
+            }
+        }
+    ) { padding ->
+        Box(
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+        ) {
+            when (tab) {
+                Tab.MONTH -> MonthTab(viewModel, goToSettings = { tab = Tab.SETTINGS })
+                Tab.HISTORY -> HistoryTab(viewModel, openMonth = { period ->
+                    viewModel.selectPeriod(period)
+                    tab = Tab.MONTH
+                })
+                Tab.SAVINGS -> SavingsTab(viewModel)
+                Tab.SETTINGS -> SettingsTab(viewModel)
+            }
+            LaunchUpdateCheck()
+        }
+    }
+}
+
+private fun MonthData.summary(): MonthSummary = summarizeMonth(
+    monthlyAmountCents = month?.monthlyAmountCents ?: 0,
+    bills = bills.map { BillState(it.defaultAmountCents, paidCents(it)) },
+    variableExpensesCents = expenses.map { it.amountCents },
+    flows = flows.map { FlowState(it.type, it.amountCents) }
+)
+
+// ---------------------------------------------------------------- Month tab
+
+/** Flat cards: shadows on every list card cost frames while scrolling. */
+@Composable
+private fun flatCardElevation(): CardElevation =
+    CardDefaults.cardElevation(defaultElevation = 0.dp, pressedElevation = 0.dp)
+
+
+@Composable
+private fun MonthTab(viewModel: MainViewModel, goToSettings: () -> Unit) {
+    val context = LocalContext.current
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val templates by viewModel.templates.collectAsStateWithLifecycle()
+    val currentPeriod by viewModel.currentPeriod.collectAsStateWithLifecycle()
+    val selectedPeriod by viewModel.selectedPeriod.collectAsStateWithLifecycle()
+    val data by viewModel.monthData.collectAsStateWithLifecycle()
+
+    val period = selectedPeriod
+    if (period == null || currentPeriod == null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("بيحمّل…")
+        }
+        return
+    }
+    val isCurrentMonth = period == currentPeriod
+    val summary = remember(data) { data.summary() }
+
+    var billForPayment by remember { mutableStateOf<MonthBillEntity?>(null) }
+    var billForPaymentsList by remember { mutableStateOf<MonthBillEntity?>(null) }
+    var showAddExpense by remember { mutableStateOf(false) }
+    var expenseToEdit by remember { mutableStateOf<VariableExpenseEntity?>(null) }
+    var showAddIncome by remember { mutableStateOf(false) }
+
+    val isEmptySetup = (settings?.monthlyAmountCents ?: 0) == 0L &&
+        templates.isEmpty() && data.bills.isEmpty() && data.expenses.isEmpty()
+
+    LazyColumn(
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item { Spacer(Modifier.height(4.dp)) }
+
+        // Month navigation
+        item {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                TextButton(onClick = { viewModel.selectPeriod(period.minusMonths(1)) }) {
+                    Text("الشهر اللي فات")
+                }
+                Text(
+                    periodLabel(period),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                TextButton(
+                    onClick = { viewModel.selectPeriod(period.plusMonths(1)) },
+                    enabled = !isCurrentMonth
+                ) {
+                    Text("الشهر الجاي")
+                }
+            }
+            if (!isCurrentMonth) {
+                Text(
+                    "ده شهر فات، تقدر تعدل فيه لو حاجة اتسجلت غلط.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        if (isEmptySetup && isCurrentMonth) {
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer
+                    )
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(
+                            Icons.Filled.AccountBalanceWallet,
+                            contentDescription = null,
+                            modifier = Modifier.size(40.dp)
+                        )
+                        Text(
+                            "أهلًا بيك في مصاريفي",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text("حط المبلغ الشهري وفواتيرك الثابتة من الإعدادات، وكل شهر هيتجهز لوحده.")
+                        Button(onClick = goToSettings) { Text("روح للإعدادات") }
+                    }
+                }
+            }
+        }
+
+        // Summary
+        item {
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer
+                )
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("المتبقي الحالي", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        formatMoney(summary.remainingCents),
+                        style = MaterialTheme.typography.headlineLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = if (summary.remainingCents < 0) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        }
+                    )
+                    HorizontalDivider()
+                    SummaryRow("لسه فواتير ما اتدفعتش", summary.unpaidBillsCents)
+                    SummaryRow("هيتبقى بعد دفعها", summary.afterBillsCents, bold = true)
+                }
+            }
+        }
+
+        // Variable expenses
+        item {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                SectionTitle("مصاريف متغيرة")
+                TextButton(onClick = { showAddExpense = true }) {
+                    Icon(Icons.Filled.Add, contentDescription = null)
+                    Text("ضيف مصروف")
+                }
+            }
+        }
+        if (data.expenses.isEmpty()) {
+            item { EmptyHint("لسه مفيش مصاريف متغيرة الشهر ده.") }
+        }
+        items(data.expenses, key = { it.id }, contentType = { "expense" }) { expense ->
+            Card(elevation = flatCardElevation()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(expense.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    Text(formatMoney(expense.amountCents), fontWeight = FontWeight.Bold)
+                    IconButton(onClick = { expenseToEdit = expense }) {
+                        Icon(Icons.Filled.Edit, contentDescription = "تعديل")
+                    }
+                    IconButton(onClick = { viewModel.deleteExpense(expense) }) {
+                        Icon(Icons.Filled.Delete, contentDescription = "حذف")
+                    }
+                }
+            }
+        }
+
+        // Fixed bills (payable in installments)
+        item { SectionTitle("الفواتير الثابتة") }
+        if (data.bills.isEmpty()) {
+            item { EmptyHint("مفيش فواتير ثابتة. ضيفها من الإعدادات.") }
+        }
+        items(data.bills, key = { it.id }, contentType = { "bill" }) { bill ->
+            BillCard(
+                bill = bill,
+                paidCents = data.paidCents(bill),
+                onAddPayment = { billForPayment = bill },
+                onShowPayments = { billForPaymentsList = bill }
+            )
+        }
+
+        if (isCurrentMonth) {
+            item {
+                OutlinedButton(
+                    onClick = { showAddIncome = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null)
+                    Text("دخل إضافي")
+                }
+            }
+        }
+        item { Spacer(Modifier.height(16.dp)) }
+    }
+
+    billForPayment?.let { bill ->
+        val paid = data.paidCents(bill)
+        PaymentDialog(
+            bill = bill,
+            paidCents = paid,
+            onDismiss = { billForPayment = null },
+            onConfirm = { cents ->
+                viewModel.addPayment(bill, cents)
+                billForPayment = null
+                context.confirmSaved()
+            }
+        )
+    }
+    billForPaymentsList?.let { bill ->
+        // Re-read the bill from current data so the list stays fresh.
+        val fresh = data.bills.firstOrNull { it.id == bill.id } ?: bill
+        PaymentsListDialog(
+            bill = fresh,
+            payments = data.paymentsByBill[fresh.id] ?: emptyList(),
+            onDismiss = { billForPaymentsList = null },
+            onAddPayment = {
+                billForPaymentsList = null
+                billForPayment = fresh
+            },
+            onEditPayment = { payment, cents ->
+                viewModel.editPayment(payment, cents)
+                context.confirmSaved()
+            },
+            onDeletePayment = { payment -> viewModel.deletePayment(payment) }
+        )
+    }
+    if (showAddExpense) {
+        NameAmountDialog(
+            title = "مصروف متغير",
+            confirmLabel = "ضيف",
+            onDismiss = { showAddExpense = false },
+            onConfirm = { name, cents ->
+                viewModel.addExpense(period, name, cents)
+                showAddExpense = false
+                context.confirmSaved()
+            }
+        )
+    }
+    expenseToEdit?.let { expense ->
+        NameAmountDialog(
+            title = "تعديل مصروف",
+            confirmLabel = "احفظ",
+            initialName = expense.name,
+            initialCents = expense.amountCents,
+            onDismiss = { expenseToEdit = null },
+            onConfirm = { name, cents ->
+                viewModel.editExpense(expense, name, cents)
+                expenseToEdit = null
+                context.confirmSaved()
+            }
+        )
+    }
+    if (showAddIncome) {
+        ChoiceAmountDialog(
+            title = "دخل إضافي",
+            confirmLabel = "ضيف",
+            choices = listOf("رصيد الشهر", "التحويشة"),
+            onDismiss = { showAddIncome = false },
+            onConfirm = { cents, choice ->
+                viewModel.addFlow(
+                    period,
+                    if (choice == 0) FlowType.EXTRA_INCOME_MONTH
+                    else FlowType.EXTRA_INCOME_SAVINGS,
+                    cents
+                )
+                showAddIncome = false
+                context.confirmSaved()
+            }
+        )
+    }
+}
+
+@Composable
+private fun BillCard(
+    bill: MonthBillEntity,
+    paidCents: Long,
+    onAddPayment: () -> Unit,
+    onShowPayments: () -> Unit
+) {
+    val remaining = billRemainingCents(bill.defaultAmountCents, paidCents)
+    val complete = isBillComplete(bill.defaultAmountCents, paidCents)
+    val state = when {
+        complete -> ToggleableState.On
+        paidCents > 0 -> ToggleableState.Indeterminate
+        else -> ToggleableState.Off
+    }
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onShowPayments() },
+        elevation = flatCardElevation()
+    ) {
+        Column(
+            Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TriStateCheckbox(
+                    state = state,
+                    onClick = { if (complete) onShowPayments() else onAddPayment() }
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        bill.name,
+                        style = MaterialTheme.typography.bodyLarge,
+                        textDecoration = if (complete) TextDecoration.LineThrough else null
+                    )
+                    Text(
+                        when {
+                            complete && paidCents > bill.defaultAmountCents ->
+                                "مكتملة — دفعت ${formatMoney(paidCents)} " +
+                                    "والقيمة ${formatMoney(bill.defaultAmountCents)}"
+                            complete -> "مكتملة — ${formatMoney(paidCents)}"
+                            paidCents > 0 ->
+                                "اتدفع ${formatMoney(paidCents)} من " +
+                                    "${formatMoney(bill.defaultAmountCents)} • " +
+                                    "فاضل ${formatMoney(remaining)}"
+                            else -> formatMoney(bill.defaultAmountCents)
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (!complete) {
+                    TextButton(onClick = onAddPayment) { Text("دفعة") }
+                }
+            }
+            if (paidCents > 0 && !complete && bill.defaultAmountCents > 0) {
+                LinearProgressIndicator(
+                    progress = {
+                        (paidCents.toFloat() / bill.defaultAmountCents.toFloat())
+                            .coerceIn(0f, 1f)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SummaryRow(label: String, cents: Long, bold: Boolean = false) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, style = MaterialTheme.typography.bodyLarge)
+        Text(
+            formatMoney(cents),
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+            color = if (cents < 0) MaterialTheme.colorScheme.error
+            else MaterialTheme.colorScheme.onPrimaryContainer
+        )
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(top = 4.dp)
+    )
+}
+
+@Composable
+private fun EmptyHint(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+// -------------------------------------------------------------- History tab
+
+@Composable
+private fun HistoryTab(viewModel: MainViewModel, openMonth: (YearMonth) -> Unit) {
+    val history by viewModel.history.collectAsStateWithLifecycle()
+    val currentPeriod by viewModel.currentPeriod.collectAsStateWithLifecycle()
+
+    val paymentsByBill = remember(history) { history.payments.groupBy { it.monthBillId } }
+    val billsByMonth = remember(history) { history.bills.groupBy { it.monthKey } }
+    val expensesByMonth = remember(history) { history.expenses.groupBy { it.monthKey } }
+    val flowsByMonth = remember(history) { history.flows.groupBy { it.monthKey } }
+
+    LazyColumn(
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item { Spacer(Modifier.height(4.dp)) }
+        item {
+            Text(
+                "سجل الشهور",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        if (history.months.isEmpty()) {
+            item { EmptyHint("لسه مفيش شهور متسجلة.") }
+        }
+        items(history.months, key = { it.monthKey }, contentType = { "month" }) { month ->
+            val period = parseMonthKey(month.monthKey)
+            val bills = billsByMonth[month.monthKey] ?: emptyList()
+            val expenses = expensesByMonth[month.monthKey] ?: emptyList()
+            val flows = flowsByMonth[month.monthKey] ?: emptyList()
+            val summary = summarizeMonth(
+                monthlyAmountCents = month.monthlyAmountCents,
+                bills = bills.map { bill ->
+                    BillState(
+                        bill.defaultAmountCents,
+                        paymentsByBill[bill.id]?.sumOf { it.amountCents } ?: 0L
+                    )
+                },
+                variableExpensesCents = expenses.map { it.amountCents },
+                flows = flows.map { FlowState(it.type, it.amountCents) }
+            )
+            val toSavings = flows
+                .filter { it.type == FlowType.TO_SAVINGS }
+                .sumOf { it.amountCents }
+            val isCurrent = period == currentPeriod
+
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { openMonth(period) },
+                elevation = flatCardElevation(),
+                colors = if (isCurrent) {
+                    CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer
+                    )
+                } else {
+                    CardDefaults.cardColors()
+                }
+            ) {
+                Column(
+                    Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            periodLabel(period) + if (isCurrent) " (الشهر الحالي)" else "",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "صرفت ${formatMoney(summary.spentCents)}",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Text(
+                        "المتبقي: ${formatMoney(summary.remainingCents)}" +
+                            if (summary.unpaidBillsCents > 0) {
+                                " • لسه فواتير: ${formatMoney(summary.unpaidBillsCents)}"
+                            } else {
+                                ""
+                            } +
+                            if (toSavings > 0) {
+                                " • للتحويشة: ${formatMoney(toSavings)}"
+                            } else {
+                                ""
+                            },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+        item { Spacer(Modifier.height(16.dp)) }
+    }
+}
+
+// -------------------------------------------------------------- Savings tab
+
+@Composable
+private fun SavingsTab(viewModel: MainViewModel) {
+    val context = LocalContext.current
+    val allFlows by viewModel.allFlows.collectAsStateWithLifecycle()
+    val currentPeriod by viewModel.currentPeriod.collectAsStateWithLifecycle()
+    val currentData by viewModel.currentMonthData.collectAsStateWithLifecycle()
+
+    val balance = remember(allFlows) {
+        savingsBalance(allFlows.map { FlowState(it.type, it.amountCents) })
+    }
+    val monthRemaining = remember(currentData) { currentData.summary().remainingCents }
+    val savingsFlows = remember(allFlows) {
+        allFlows.filter { it.type != FlowType.EXTRA_INCOME_MONTH }.reversed()
+    }
+
+    var showTransfer by remember { mutableStateOf(false) }
+    var showWithdraw by remember { mutableStateOf(false) }
+
+    LazyColumn(
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item { Spacer(Modifier.height(4.dp)) }
+        item {
+            Text(
+                "التحويشة",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        item {
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer
+                )
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("رصيد التحويشة", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        formatMoney(balance),
+                        style = MaterialTheme.typography.headlineLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "المتبقي في الشهر الحالي: ${formatMoney(monthRemaining)}",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+        }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(
+                    onClick = { showTransfer = true },
+                    enabled = monthRemaining > 0,
+                    modifier = Modifier.weight(1f)
+                ) { Text("حوّل من الشهر") }
+                OutlinedButton(
+                    onClick = { showWithdraw = true },
+                    enabled = balance > 0,
+                    modifier = Modifier.weight(1f)
+                ) { Text("اسحب") }
+            }
+            if (monthRemaining <= 0) {
+                Text(
+                    "مفيش متبقي في الشهر الحالي يتحوّل دلوقتي.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        item { SectionTitle("حركات التحويشة") }
+        if (savingsFlows.isEmpty()) {
+            item { EmptyHint("لسه مفيش حركات. حوّل من متبقي الشهر أو ضيف دخل إضافي للتحويشة.") }
+        }
+        items(savingsFlows, key = { it.id }, contentType = { "flow" }) { flow ->
+            Card(elevation = flatCardElevation()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(flowLabel(flow.type), style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            periodLabel(parseMonthKey(flow.monthKey)),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    val incoming = flow.type == FlowType.TO_SAVINGS ||
+                        flow.type == FlowType.EXTRA_INCOME_SAVINGS
+                    Text(
+                        (if (incoming) "+ " else "− ") + formatMoney(flow.amountCents),
+                        fontWeight = FontWeight.Bold,
+                        color = if (incoming) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        }
+        item { Spacer(Modifier.height(16.dp)) }
+    }
+
+    val period = currentPeriod
+    if (showTransfer && period != null) {
+        AmountDialog(
+            title = "تحويل للتحويشة",
+            confirmLabel = "حوّل",
+            hint = "هيتخصم من متبقي الشهر الحالي (${formatMoney(monthRemaining)}).",
+            maxCents = monthRemaining,
+            maxError = "المبلغ أكبر من متبقي الشهر.",
+            onDismiss = { showTransfer = false },
+            onConfirm = { cents ->
+                viewModel.addFlow(period, FlowType.TO_SAVINGS, cents)
+                showTransfer = false
+                context.confirmSaved()
+            }
+        )
+    }
+    if (showWithdraw && period != null) {
+        ChoiceAmountDialog(
+            title = "سحب من التحويشة",
+            confirmLabel = "اسحب",
+            choices = listOf("يرجع لرصيد الشهر", "يخرج بره الحساب"),
+            maxCents = balance,
+            maxError = "المبلغ أكبر من رصيد التحويشة.",
+            onDismiss = { showWithdraw = false },
+            onConfirm = { cents, choice ->
+                viewModel.addFlow(
+                    period,
+                    if (choice == 0) FlowType.FROM_SAVINGS_TO_MONTH
+                    else FlowType.FROM_SAVINGS_OUT,
+                    cents
+                )
+                showWithdraw = false
+                context.confirmSaved()
+            }
+        )
+    }
+}
+
+private fun flowLabel(type: FlowType): String = when (type) {
+    FlowType.TO_SAVINGS -> "تحويل من الشهر"
+    FlowType.EXTRA_INCOME_SAVINGS -> "دخل إضافي"
+    FlowType.FROM_SAVINGS_TO_MONTH -> "سحب رجع للشهر"
+    FlowType.FROM_SAVINGS_OUT -> "سحب بره الحساب"
+    FlowType.EXTRA_INCOME_MONTH -> "دخل إضافي للشهر"
+}
+
+// ------------------------------------------------------------- Settings tab
+
+@Composable
+private fun SettingsTab(viewModel: MainViewModel) {
+    val context = LocalContext.current
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val templates by viewModel.templates.collectAsStateWithLifecycle()
+
+    var showAddBill by remember { mutableStateOf(false) }
+    var billToEdit by remember { mutableStateOf<BillTemplateEntity?>(null) }
+    var billToDelete by remember { mutableStateOf<BillTemplateEntity?>(null) }
+
+    LazyColumn(
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item { Spacer(Modifier.height(4.dp)) }
+        item {
+            Text(
+                "الإعدادات",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        item { BackupCard(onRestored = { viewModel.refreshPeriods() }) }
+        item {
+            // Monthly amount
+            Card(elevation = flatCardElevation()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionTitle("المبلغ الشهري")
+                    Text(
+                        "المرتب أو المبلغ اللي بيجيلك كل شهر، وبيتكرر لوحده.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    var amountText by remember(settings?.monthlyAmountCents) {
+                        mutableStateOf(
+                            settings?.monthlyAmountCents?.takeIf { it > 0 }
+                                ?.let { centsToInputText(it) } ?: ""
+                        )
+                    }
+                    var amountError by remember { mutableStateOf<String?>(null) }
+                    OutlinedTextField(
+                        value = amountText,
+                        onValueChange = { amountText = it; amountError = null },
+                        label = { Text("المبلغ بالجنيه") },
+                        singleLine = true,
+                        isError = amountError != null,
+                        supportingText = amountError?.let { { Text(it) } },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Button(
+                        onClick = {
+                            val cents = parseMoneyToCents(amountText)
+                            if (cents == null) {
+                                amountError = "اكتب مبلغ صح."
+                            } else {
+                                viewModel.setMonthlyAmount(cents)
+                                context.confirmSaved()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("احفظ المبلغ الشهري") }
+                }
+            }
+        }
+        item {
+            // Month start day
+            Card(elevation = flatCardElevation()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionTitle("يوم بداية الشهر")
+                    Text(
+                        "الشهر بيبدأ من اليوم ده. الافتراضي يوم 1.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    var menuOpen by remember { mutableStateOf(false) }
+                    Box {
+                        OutlinedButton(onClick = { menuOpen = true }) {
+                            Text("يوم ${settings?.monthStartDay ?: 1}")
+                        }
+                        DropdownMenu(
+                            expanded = menuOpen,
+                            onDismissRequest = { menuOpen = false },
+                            modifier = Modifier.heightIn(max = 320.dp)
+                        ) {
+                            (1..28).forEach { day ->
+                                DropdownMenuItem(
+                                    text = { Text("يوم $day") },
+                                    onClick = {
+                                        menuOpen = false
+                                        viewModel.setMonthStartDay(day)
+                                        context.confirmSaved()
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            // Fixed bills management
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                SectionTitle("الفواتير الثابتة")
+                TextButton(onClick = { showAddBill = true }) {
+                    Icon(Icons.Filled.Add, contentDescription = null)
+                    Text("ضيف فاتورة")
+                }
+            }
+        }
+        if (templates.isEmpty()) {
+            item { EmptyHint("لسه مفيش فواتير ثابتة. ضيف أول فاتورة.") }
+        }
+        items(templates, key = { it.id }, contentType = { "template" }) { template ->
+            Card(elevation = flatCardElevation()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(template.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    Text(formatMoney(template.defaultAmountCents), fontWeight = FontWeight.Bold)
+                    IconButton(onClick = { billToEdit = template }) {
+                        Icon(Icons.Filled.Edit, contentDescription = "تعديل")
+                    }
+                    IconButton(onClick = { billToDelete = template }) {
+                        Icon(Icons.Filled.Delete, contentDescription = "حذف")
+                    }
+                }
+            }
+        }
+
+        item { UpdateCard() }
+        item {
+            Text(
+                "بياناتك على موبايلك، والنسخ الاحتياطي على حسابك انت بس.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        item { Spacer(Modifier.height(16.dp)) }
+    }
+
+    if (showAddBill) {
+        NameAmountDialog(
+            title = "فاتورة ثابتة جديدة",
+            confirmLabel = "ضيف",
+            allowZero = true,
+            onDismiss = { showAddBill = false },
+            onConfirm = { name, cents ->
+                viewModel.addTemplate(name, cents)
+                showAddBill = false
+                context.confirmSaved()
+            }
+        )
+    }
+    billToEdit?.let { template ->
+        NameAmountDialog(
+            title = "تعديل فاتورة ثابتة",
+            confirmLabel = "احفظ",
+            initialName = template.name,
+            initialCents = template.defaultAmountCents,
+            allowZero = true,
+            onDismiss = { billToEdit = null },
+            onConfirm = { name, cents ->
+                viewModel.editTemplate(template, name, cents)
+                billToEdit = null
+                context.confirmSaved()
+            }
+        )
+    }
+    billToDelete?.let { template ->
+        AlertDialog(
+            onDismissRequest = { billToDelete = null },
+            title = { Text("حذف فاتورة؟") },
+            text = {
+                Text(
+                    "«${template.name}» هتتحذف من الفواتير الثابتة ومن الشهر الحالي " +
+                        "بدفعاتها. الشهور اللي فاتت مش هتتأثر."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteTemplate(template)
+                    billToDelete = null
+                }) { Text("احذف") }
+            },
+            dismissButton = {
+                TextButton(onClick = { billToDelete = null }) { Text("إلغاء") }
+            }
+        )
+    }
+}
+
+// ------------------------------------------------------------------ Dialogs
+
+/** Add one installment toward a bill; prefilled with what remains. */
+@Composable
+private fun PaymentDialog(
+    bill: MonthBillEntity,
+    paidCents: Long,
+    onDismiss: () -> Unit,
+    onConfirm: (Long) -> Unit
+) {
+    val remaining = billRemainingCents(bill.defaultAmountCents, paidCents)
+    var amountText by remember(bill.id, paidCents) {
+        mutableStateOf(if (remaining > 0) centsToInputText(remaining) else "")
+    }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("دفعة من «${bill.name}»") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    when {
+                        paidCents == 0L ->
+                            "قيمة الفاتورة ${formatMoney(bill.defaultAmountCents)}. " +
+                                "ادفعها كلها أو جزء منها، والباقي يفضل باين."
+                        remaining > 0 ->
+                            "اتدفع ${formatMoney(paidCents)} من " +
+                                "${formatMoney(bill.defaultAmountCents)}، " +
+                                "وفاضل ${formatMoney(remaining)}."
+                        else ->
+                            "الفاتورة مكتملة (${formatMoney(paidCents)}). " +
+                                "تقدر تضيف دفعة زيادة لو دفعت أكتر."
+                    }
+                )
+                AmountField(amountText, { amountText = it; error = null }, error)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val cents = parseMoneyToCents(amountText)
+                if (cents == null || cents == 0L) {
+                    error = "اكتب مبلغ أكبر من صفر."
+                } else {
+                    onConfirm(cents)
+                }
+            }) { Text("سجّل الدفعة") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
+    )
+}
+
+/** The installments of one bill, with edit/delete for mistakes. */
+@Composable
+private fun PaymentsListDialog(
+    bill: MonthBillEntity,
+    payments: List<BillPaymentEntity>,
+    onDismiss: () -> Unit,
+    onAddPayment: () -> Unit,
+    onEditPayment: (BillPaymentEntity, Long) -> Unit,
+    onDeletePayment: (BillPaymentEntity) -> Unit
+) {
+    val paidCents = payments.sumOf { it.amountCents }
+    val remaining = billRemainingCents(bill.defaultAmountCents, paidCents)
+    var paymentToEdit by remember { mutableStateOf<BillPaymentEntity?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("دفعات «${bill.name}»") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "القيمة ${formatMoney(bill.defaultAmountCents)} • " +
+                        "اتدفع ${formatMoney(paidCents)}" +
+                        if (remaining > 0) " • فاضل ${formatMoney(remaining)}" else " • مكتملة"
+                )
+                if (payments.isEmpty()) {
+                    Text(
+                        "لسه مفيش دفعات.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                payments.forEachIndexed { index, payment ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "دفعة ${index + 1}",
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                        Text(
+                            formatMoney(payment.amountCents),
+                            fontWeight = FontWeight.Bold
+                        )
+                        IconButton(onClick = { paymentToEdit = payment }) {
+                            Icon(Icons.Filled.Edit, contentDescription = "تعديل الدفعة")
+                        }
+                        IconButton(onClick = { onDeletePayment(payment) }) {
+                            Icon(Icons.Filled.Delete, contentDescription = "حذف الدفعة")
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onAddPayment) { Text("ضيف دفعة") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("إغلاق") }
+        }
+    )
+
+    paymentToEdit?.let { payment ->
+        var amountText by remember(payment.id) {
+            mutableStateOf(centsToInputText(payment.amountCents))
+        }
+        var error by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { paymentToEdit = null },
+            title = { Text("تعديل الدفعة") },
+            text = {
+                AmountField(amountText, { amountText = it; error = null }, error)
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val cents = parseMoneyToCents(amountText)
+                    if (cents == null || cents == 0L) {
+                        error = "اكتب مبلغ أكبر من صفر."
+                    } else {
+                        onEditPayment(payment, cents)
+                        paymentToEdit = null
+                    }
+                }) { Text("احفظ") }
+            },
+            dismissButton = {
+                TextButton(onClick = { paymentToEdit = null }) { Text("إلغاء") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun NameAmountDialog(
+    title: String,
+    confirmLabel: String,
+    initialName: String = "",
+    initialCents: Long? = null,
+    allowZero: Boolean = false,
+    onDismiss: () -> Unit,
+    onConfirm: (String, Long) -> Unit
+) {
+    var name by remember { mutableStateOf(initialName) }
+    var amountText by remember {
+        mutableStateOf(initialCents?.let { centsToInputText(it) } ?: "")
+    }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it; error = null },
+                    label = { Text("الاسم") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                AmountField(amountText, { amountText = it; error = null }, error)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val cents = parseMoneyToCents(amountText)
+                when {
+                    name.isBlank() -> error = "اكتب الاسم."
+                    cents == null -> error = "اكتب مبلغ صح."
+                    cents == 0L && !allowZero -> error = "المبلغ لازم يكون أكبر من صفر."
+                    else -> onConfirm(name.trim(), cents)
+                }
+            }) { Text(confirmLabel) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
+    )
+}
+
+@Composable
+private fun AmountDialog(
+    title: String,
+    confirmLabel: String,
+    hint: String? = null,
+    maxCents: Long? = null,
+    maxError: String = "المبلغ أكبر من المتاح.",
+    onDismiss: () -> Unit,
+    onConfirm: (Long) -> Unit
+) {
+    var amountText by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (hint != null) Text(hint)
+                AmountField(amountText, { amountText = it; error = null }, error)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val cents = parseMoneyToCents(amountText)
+                when {
+                    cents == null || cents == 0L -> error = "اكتب مبلغ أكبر من صفر."
+                    maxCents != null && cents > maxCents -> error = maxError
+                    else -> onConfirm(cents)
+                }
+            }) { Text(confirmLabel) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
+    )
+}
+
+@Composable
+private fun ChoiceAmountDialog(
+    title: String,
+    confirmLabel: String,
+    choices: List<String>,
+    maxCents: Long? = null,
+    maxError: String = "المبلغ أكبر من المتاح.",
+    onDismiss: () -> Unit,
+    onConfirm: (Long, Int) -> Unit
+) {
+    var amountText by remember { mutableStateOf("") }
+    var choice by remember { mutableIntStateOf(0) }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AmountField(amountText, { amountText = it; error = null }, error)
+                Text("يروح فين؟", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    choices.forEachIndexed { index, label ->
+                        FilterChip(
+                            selected = choice == index,
+                            onClick = { choice = index },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val cents = parseMoneyToCents(amountText)
+                when {
+                    cents == null || cents == 0L -> error = "اكتب مبلغ أكبر من صفر."
+                    maxCents != null && cents > maxCents -> error = maxError
+                    else -> onConfirm(cents, choice)
+                }
+            }) { Text(confirmLabel) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
+    )
+}
+
+@Composable
+private fun AmountField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    error: String?
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text("المبلغ بالجنيه") },
+        singleLine = true,
+        isError = error != null,
+        supportingText = error?.let { { Text(it) } },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        modifier = Modifier.fillMaxWidth()
+    )
+}

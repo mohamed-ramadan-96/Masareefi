@@ -1,0 +1,38 @@
+name: Import source
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unpack the archive
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/src && mkdir -p /tmp/src
+          unzip -q masareefi-src.zip -d /tmp/src
+          test -d /tmp/src/Masareefi
+
+      - name: Replace the tree and rewrite history as one clean commit
+        run: |
+          set -euo pipefail
+          git config user.name "Masareefi"
+          git config user.email "masareefi@users.noreply.github.com"
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -a /tmp/src/Masareefi/. .
+          # GITHUB_TOKEN is not allowed to create or update workflow files, so the
+          # CI workflows are added through the web UI after this and this file stays.
+          rm -f .github/workflows/build.yml .github/workflows/release.yml
+          git checkout HEAD -- .github/workflows/import-source.yml
+          chmod +x gradlew
+          git checkout --orphan clean-main
+          git add -A
+          git commit -q -m "مصاريفي 0.2.3 — السورس الكامل"
+          git branch -M clean-main main
+          git push -f origin main
