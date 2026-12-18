@@ -1,5 +1,6 @@
 package com.mohamedramadan.masareefi.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -823,145 +824,152 @@ private fun SettingsTab(viewModel: MainViewModel) {
     var showAddBill by remember { mutableStateOf(false) }
     var billToEdit by remember { mutableStateOf<BillTemplateEntity?>(null) }
     var billToDelete by remember { mutableStateOf<BillTemplateEntity?>(null) }
+    var showBills by remember { mutableStateOf(false) }
 
-    LazyColumn(
-        Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item { Spacer(Modifier.height(4.dp)) }
-        item {
-            Text(
-                "الإعدادات",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
-            )
-        }
-        item { BackupCard(onRestored = { viewModel.refreshPeriods() }) }
-        item {
-            // Monthly amount
-            Card(elevation = flatCardElevation()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SectionTitle("المبلغ الشهري")
-                    Text(
-                        "المرتب أو المبلغ اللي بيجيلك كل شهر، وبيتكرر لوحده.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    var amountText by remember(settings?.monthlyAmountCents) {
-                        mutableStateOf(
-                            settings?.monthlyAmountCents?.takeIf { it > 0 }
-                                ?.let { centsToInputText(it) } ?: ""
+    if (showBills) {
+        BillsScreen(
+            templates = templates,
+            onBack = { showBills = false },
+            onAdd = { showAddBill = true },
+            onEdit = { billToEdit = it },
+            onDelete = { billToDelete = it }
+        )
+    } else {
+        LazyColumn(
+            Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item { Spacer(Modifier.height(4.dp)) }
+            item {
+                Text(
+                    "الإعدادات",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            item { BackupCard(onRestored = { viewModel.refreshPeriods() }) }
+            item {
+                // Monthly amount
+                Card(elevation = flatCardElevation()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SectionTitle("المبلغ الشهري")
+                        Text(
+                            "المرتب أو المبلغ اللي بيجيلك كل شهر، وبيتكرر لوحده.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    }
-                    var amountError by remember { mutableStateOf<String?>(null) }
-                    OutlinedTextField(
-                        value = amountText,
-                        onValueChange = { amountText = it; amountError = null },
-                        label = { Text("المبلغ بالجنيه") },
-                        singleLine = true,
-                        isError = amountError != null,
-                        supportingText = amountError?.let { { Text(it) } },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Button(
-                        onClick = {
-                            val cents = parseMoneyToCents(amountText)
-                            if (cents == null) {
-                                amountError = "اكتب مبلغ صح."
-                            } else {
-                                viewModel.setMonthlyAmount(cents)
-                                context.confirmSaved()
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("احفظ المبلغ الشهري") }
-                }
-            }
-        }
-        item {
-            // Month start day
-            Card(elevation = flatCardElevation()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SectionTitle("يوم بداية الشهر")
-                    Text(
-                        "الشهر بيبدأ من اليوم ده. الافتراضي يوم 1.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    var menuOpen by remember { mutableStateOf(false) }
-                    Box {
-                        OutlinedButton(onClick = { menuOpen = true }) {
-                            Text("يوم ${settings?.monthStartDay ?: 1}")
+                        var amountText by remember(settings?.monthlyAmountCents) {
+                            mutableStateOf(
+                                settings?.monthlyAmountCents?.takeIf { it > 0 }
+                                    ?.let { centsToInputText(it) } ?: ""
+                            )
                         }
-                        DropdownMenu(
-                            expanded = menuOpen,
-                            onDismissRequest = { menuOpen = false },
-                            modifier = Modifier.heightIn(max = 320.dp)
-                        ) {
-                            (1..28).forEach { day ->
-                                DropdownMenuItem(
-                                    text = { Text("يوم $day") },
-                                    onClick = {
-                                        menuOpen = false
-                                        viewModel.setMonthStartDay(day)
-                                        context.confirmSaved()
-                                    }
-                                )
+                        var amountError by remember { mutableStateOf<String?>(null) }
+                        OutlinedTextField(
+                            value = amountText,
+                            onValueChange = { amountText = it; amountError = null },
+                            label = { Text("المبلغ بالجنيه") },
+                            singleLine = true,
+                            isError = amountError != null,
+                            supportingText = amountError?.let { { Text(it) } },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Button(
+                            onClick = {
+                                val cents = parseMoneyToCents(amountText)
+                                if (cents == null) {
+                                    amountError = "اكتب مبلغ صح."
+                                } else {
+                                    viewModel.setMonthlyAmount(cents)
+                                    context.confirmSaved()
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("احفظ المبلغ الشهري") }
+                    }
+                }
+            }
+            item {
+                // Month start day
+                Card(elevation = flatCardElevation()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SectionTitle("يوم بداية الشهر")
+                        Text(
+                            "الشهر بيبدأ من اليوم ده. الافتراضي يوم 1.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        var menuOpen by remember { mutableStateOf(false) }
+                        Box {
+                            OutlinedButton(onClick = { menuOpen = true }) {
+                                Text("يوم ${settings?.monthStartDay ?: 1}")
+                            }
+                            DropdownMenu(
+                                expanded = menuOpen,
+                                onDismissRequest = { menuOpen = false },
+                                modifier = Modifier.heightIn(max = 320.dp)
+                            ) {
+                                (1..28).forEach { day ->
+                                    DropdownMenuItem(
+                                        text = { Text("يوم $day") },
+                                        onClick = {
+                                            menuOpen = false
+                                            viewModel.setMonthStartDay(day)
+                                            context.confirmSaved()
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
-        }
-        item {
-            // Fixed bills management
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                SectionTitle("الفواتير الثابتة")
-                TextButton(onClick = { showAddBill = true }) {
-                    Icon(Icons.Filled.Add, contentDescription = null)
-                    Text("ضيف فاتورة")
-                }
-            }
-        }
-        if (templates.isEmpty()) {
-            item { EmptyHint("لسه مفيش فواتير ثابتة. ضيف أول فاتورة.") }
-        }
-        items(templates, key = { it.id }, contentType = { "template" }) { template ->
-            Card(elevation = flatCardElevation()) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(template.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    Text(formatMoney(template.defaultAmountCents), fontWeight = FontWeight.Bold)
-                    IconButton(onClick = { billToEdit = template }) {
-                        Icon(Icons.Filled.Edit, contentDescription = "تعديل")
-                    }
-                    IconButton(onClick = { billToDelete = template }) {
-                        Icon(Icons.Filled.Delete, contentDescription = "حذف")
+            item {
+                // The bills themselves live on their own screen, so this tab stays short.
+                Card(elevation = flatCardElevation()) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { showBills = true }
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                "الفواتير الثابتة",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                when (templates.size) {
+                                    0 -> "لسه مفيش فواتير ثابتة. ضيف أول فاتورة."
+                                    1 -> "فاتورة واحدة — ضيف وعدّل من هنا"
+                                    2 -> "فاتورتين — ضيف وعدّل من هنا"
+                                    in 3..10 -> "${templates.size} فواتير — ضيف وعدّل من هنا"
+                                    else -> "${templates.size} فاتورة — ضيف وعدّل من هنا"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        TextButton(onClick = { showBills = true }) { Text("افتح") }
                     }
                 }
             }
-        }
 
-        item { UpdateCard() }
-        item {
-            Text(
-                "بياناتك على موبايلك، والنسخ الاحتياطي على حسابك انت بس.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            item { UpdateCard() }
+            item {
+                Text(
+                    "بياناتك على موبايلك، والنسخ الاحتياطي على حسابك انت بس.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            item { Spacer(Modifier.height(16.dp)) }
         }
-        item { Spacer(Modifier.height(16.dp)) }
     }
 
     if (showAddBill) {
@@ -1012,6 +1020,85 @@ private fun SettingsTab(viewModel: MainViewModel) {
                 TextButton(onClick = { billToDelete = null }) { Text("إلغاء") }
             }
         )
+    }
+}
+
+// --------------------------------------------------------- Fixed bills tab
+
+/**
+ * The fixed bills, on their own screen so the settings tab stays short.
+ * The bill logic is unchanged: editing a bill follows into the current month
+ * only, and past months keep what they were given.
+ */
+@Composable
+private fun BillsScreen(
+    templates: List<BillTemplateEntity>,
+    onBack: () -> Unit,
+    onAdd: () -> Unit,
+    onEdit: (BillTemplateEntity) -> Unit,
+    onDelete: (BillTemplateEntity) -> Unit
+) {
+    // Back returns to settings instead of closing the app.
+    BackHandler(onBack = onBack)
+
+    LazyColumn(
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item { Spacer(Modifier.height(4.dp)) }
+        item {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    "الفواتير الثابتة",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                TextButton(onClick = onBack) { Text("رجوع") }
+            }
+        }
+        item {
+            Text(
+                "الفواتير اللي بتتكرر كل شهر. تعديل الفاتورة بيمشي على الشهر الحالي، " +
+                    "والشهور اللي فاتت بتفضل زي ما هي.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        item {
+            OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Filled.Add, contentDescription = null)
+                Text("ضيف فاتورة")
+            }
+        }
+        if (templates.isEmpty()) {
+            item { EmptyHint("لسه مفيش فواتير ثابتة. ضيف أول فاتورة.") }
+        }
+        items(templates, key = { it.id }, contentType = { "template" }) { template ->
+            Card(elevation = flatCardElevation()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(template.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    Text(formatMoney(template.defaultAmountCents), fontWeight = FontWeight.Bold)
+                    IconButton(onClick = { onEdit(template) }) {
+                        Icon(Icons.Filled.Edit, contentDescription = "تعديل")
+                    }
+                    IconButton(onClick = { onDelete(template) }) {
+                        Icon(Icons.Filled.Delete, contentDescription = "حذف")
+                    }
+                }
+            }
+        }
+        item { Spacer(Modifier.height(16.dp)) }
     }
 }
 
