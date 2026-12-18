@@ -11,6 +11,11 @@ on:
         description: 'Release notes in Arabic (optional)'
         required: false
         type: string
+      publish:
+        description: 'Publish a GitHub Release, or only build the signed APK and keep it as an artifact?'
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -79,7 +84,16 @@ jobs:
             exit 1
           fi
 
+      - name: Keep the signed APK when not publishing
+        if: ${{ !inputs.publish }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: masareefi-${{ inputs.version }}-signed
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
       - name: Publish the GitHub release
+        if: ${{ inputs.publish }}
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
