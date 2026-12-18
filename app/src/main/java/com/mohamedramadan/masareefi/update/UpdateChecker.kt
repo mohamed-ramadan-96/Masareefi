@@ -2,6 +2,8 @@ package com.mohamedramadan.masareefi.update
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.SigningInfo
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -13,6 +15,7 @@ import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 
 /** One published GitHub release that is newer than the installed app. */
 data class UpdateInfo(
@@ -22,6 +25,9 @@ data class UpdateInfo(
     val notes: String
 )
 
+/** What happened when we handed the APK to Android. */
+enum class InstallResult { STARTED, NEEDS_PERMISSION, WRONG_SIGNER }
+
 /**
  * Checks the public Masareefi GitHub repository for a newer release, downloads the
  * APK and hands it to the system installer. No library needed: GitHub's REST API
@@ -29,8 +35,9 @@ data class UpdateInfo(
  */
 object UpdateChecker {
 
+    private const val REPO = "mohamed-ramadan-96/Masareefi"
     private const val LATEST_RELEASE_URL =
-        "https://api.github.com/repos/mohamed-ramadan-96/Masareefi/releases/latest"
+        "https://api.github.com/repos/$REPO/releases/latest"
     private const val PREFS = "update"
     private const val KEY_SKIPPED = "skipped_version"
 
@@ -43,7 +50,7 @@ object UpdateChecker {
             if (tag.isBlank() || !isNewer(tag, BuildConfig.VERSION_NAME)) {
                 return@runCatching null
             }
-            val apkUrl = apkAssetUrl(json) ?: return@runCatching null
+            val apkUrl = apkAssetUrl(json, tag) ?: return@runCatching null
             UpdateInfo(
                 versionName = tag,
                 downloadUrl = apkUrl,
@@ -53,14 +60,18 @@ object UpdateChecker {
         }
     }
 
-    private fun apkAssetUrl(json: JSONObject): String? {
+    /**
+     * Only the asset this app's own release job publishes, named exactly
+     * Masareefi-<version>.apk. Anything else on the release is ignored.
+     */
+    private fun apkAssetUrl(json: JSONObject, version: String): String? {
+        val expected = "Masareefi-$version.apk"
         val assets = json.optJSONArray("assets") ?: return null
         for (i in 0 until assets.length()) {
             val asset = assets.optJSONObject(i) ?: continue
-            if (asset.optString("name").endsWith(".apk", ignoreCase = true)) {
-                val url = asset.optString("browser_download_url")
-                if (url.isNotBlank()) return url
-            }
+            if (!asset.optString("name").equals(expected, ignoreCase = true)) continue
+            val url = asset.optString("browser_download_url")
+            if (url.isNotBlank()) return url
         }
         return null
     }
@@ -107,10 +118,12 @@ object UpdateChecker {
     }
 
     /**
-     * Opens the system installer for the downloaded APK.
-     * Returns false when Android still needs the user to allow installs for this app.
+     * Opens the system installer for the downloaded APK, but only after checking
+     * that the file is signed with the same key as the app already installed.
+     * That way a replaced or foreign APK never reaches the installer.
      */
-    fun install(context: Context, apk: File): Boolean {
+    fun install(context: Context, apk: File): InstallResult {
+        if (!signedLikeThisApp(context, apk)) return InstallResult.WRONG_SIGNER
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             !context.packageManager.canRequestPackageInstalls()
         ) {
@@ -122,7 +135,7 @@ object UpdateChecker {
                     ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
             }
-            return false
+            return InstallResult.NEEDS_PERMISSION
         }
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", apk)
         context.startActivity(
@@ -131,7 +144,32 @@ object UpdateChecker {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
         )
-        return true
+        return InstallResult.STARTED
+    }
+
+    /** Compares the downloaded APK's signing certificate with the installed app's. */
+    private fun signedLikeThisApp(context: Context, apk: File): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            // No archive signing info before Android 9; the system installer still
+            // refuses any update signed with a different key.
+            return true
+        }
+        val manager = context.packageManager
+        val archive = manager.getPackageArchiveInfo(apk.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
+            ?.signingInfo ?: return false
+        val installed = manager.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+            .signingInfo ?: return false
+        val archiveHashes = certificateHashes(archive)
+        val installedHashes = certificateHashes(installed)
+        return archiveHashes.isNotEmpty() && archiveHashes == installedHashes
+    }
+
+    private fun certificateHashes(info: SigningInfo): Set<String> {
+        val signatures = runCatching { info.apkContentsSigners }.getOrNull() ?: return emptySet()
+        return signatures.mapTo(mutableSetOf()) { signature ->
+            val digest = MessageDigest.getInstance("SHA-256").digest(signature.toByteArray())
+            digest.joinToString("") { byte -> "%02x".format(byte) }
+        }
     }
 
     /** Version the user said "بعدين" to, so the launch check doesn't nag. */
