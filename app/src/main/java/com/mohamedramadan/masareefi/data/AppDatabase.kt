@@ -9,6 +9,11 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.mohamedramadan.masareefi.domain.FlowType
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 
 class Converters {
     @TypeConverter
@@ -93,24 +98,77 @@ abstract class AppDatabase : RoomDatabase() {
         const val DB_NAME = "masareefi.db"
         const val SCHEMA_VERSION = 2
 
+        private val _instanceFlow = MutableStateFlow<AppDatabase?>(null)
+
+        /**
+         * The live Room instance, or null while a restore is swapping the
+         * database file. The data layer collects this and rebinds to the
+         * new instance in place, so a restore needs no process restart
+         * (and shows no flash): flows keep their last value while null,
+         * then emit the restored data.
+         */
+        val instanceFlow: StateFlow<AppDatabase?> = _instanceFlow.asStateFlow()
+
+        /** True between closeForRestore() and reopenAfterRestore(). */
         @Volatile
-        private var instance: AppDatabase? = null
+        private var swapping = false
 
         fun get(context: Context): AppDatabase =
-            instance ?: synchronized(this) {
-                instance ?: Room.databaseBuilder(
-                    context.applicationContext,
-                    AppDatabase::class.java,
-                    DB_NAME
-                ).addMigrations(MIGRATION_1_2).build().also { instance = it }
+            _instanceFlow.value ?: synchronized(this) {
+                _instanceFlow.value ?: run {
+                    check(!swapping) {
+                        "قاعدة البيانات بتتستبدل دلوقتي، حاول تاني بعد الاستعادة."
+                    }
+                    Room.databaseBuilder(
+                        context.applicationContext,
+                        AppDatabase::class.java,
+                        DB_NAME
+                    ).addMigrations(MIGRATION_1_2).build()
+                        .also { _instanceFlow.value = it }
+                }
             }
 
-        /** Closes Room so the database file can be copied/replaced (backup). */
-        fun closeInstance() {
+        /**
+         * The current instance for a read/write: creates it on first use,
+         * or waits out an in-progress restore swap instead of reopening
+         * the old file mid-swap. Writes issued during a restore therefore
+         * land on the restored database, never on the closed one.
+         */
+        suspend fun awaitInstance(context: Context): AppDatabase {
+            _instanceFlow.value?.let { return it }
+            if (!swapping) return get(context)
+            return instanceFlow.filterNotNull().first()
+        }
+
+        /**
+         * Closes Room so a restore can replace the database file. Until
+         * reopenAfterRestore(), instanceFlow is null (flows hold their
+         * last value) and get() refuses to reopen the old file.
+         */
+        fun closeForRestore() {
             synchronized(this) {
-                instance?.close()
-                instance = null
+                swapping = true
+                _instanceFlow.value?.close()
+                _instanceFlow.value = null
             }
         }
+
+        /**
+         * Reopens Room on the swapped-in (or rolled-back) file and
+         * publishes the new instance, rebinding every collector. Forces
+         * the file open so a bad restore fails here, while rollback is
+         * still possible, instead of on the next user action.
+         */
+        fun reopenAfterRestore(context: Context): AppDatabase =
+            synchronized(this) {
+                swapping = false
+                try {
+                    get(context).also { it.openHelper.writableDatabase }
+                } catch (error: Exception) {
+                    _instanceFlow.value?.close()
+                    _instanceFlow.value = null
+                    throw error
+                }
+            }
     }
 }

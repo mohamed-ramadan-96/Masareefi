@@ -3,7 +3,6 @@ package com.mohamedramadan.masareefi.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.mohamedramadan.masareefi.data.AppDatabase
 import com.mohamedramadan.masareefi.data.BillPaymentEntity
 import com.mohamedramadan.masareefi.data.BillTemplateEntity
 import com.mohamedramadan.masareefi.data.FlowEntity
@@ -57,7 +56,7 @@ data class HistoryData(
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val repo = Repository(AppDatabase.get(application).dao())
+    private val repo = Repository(application)
 
     val settings: StateFlow<SettingsEntity?> = repo.observeSettings()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)

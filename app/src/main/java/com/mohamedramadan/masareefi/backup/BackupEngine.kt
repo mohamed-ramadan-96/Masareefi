@@ -26,17 +26,6 @@ data class DriveBackupItem(
 )
 
 /**
- * A restore failed after Room had already been closed to swap the database
- * file. The running process still holds the old, closed DAO, so the app must
- * restart before anything can read or write again — see BackupCard.
- */
-class RestoreException(
-    message: String,
-    cause: Throwable,
-    val restartNeeded: Boolean
-) : Exception(message, cause)
-
-/**
  * Backup/restore for مصاريفي, following the same approach as Medical Rep
  * Manager: a zip holding a consistent snapshot of the Room database plus a
  * small manifest, uploaded to a "Masareefi" folder in the user's own Google
@@ -210,7 +199,7 @@ object BackupEngine {
             dbSource.copyTo(dbPrepared, overwrite = true)
             validateDatabaseFile(dbPrepared)
 
-            AppDatabase.closeInstance()
+            AppDatabase.closeForRestore()
             roomClosed = true
             dbTarget.parentFile?.mkdirs()
             if (dbTarget.exists()) {
@@ -223,29 +212,25 @@ object BackupEngine {
             check(dbPrepared.renameTo(dbTarget)) { "تعذر تثبيت النسخة المستعادة." }
             newInstalled = true
             validateDatabaseFile(dbTarget)
+            // Rebind the whole app to the restored file in place: the
+            // instanceFlow emission recollects every flow, no restart.
+            AppDatabase.reopenAfterRestore(context)
+            roomClosed = false
         } catch (error: Exception) {
             // Roll back to the previous database.
             try {
-                if (roomClosed) AppDatabase.closeInstance()
+                if (roomClosed) AppDatabase.closeForRestore()
                 if (newInstalled) dbTarget.delete()
+                listOf("-wal", "-shm").forEach { suffix ->
+                    File(dbTarget.path + suffix).delete()
+                }
                 if (oldMoved && dbOld.exists()) {
                     check(dbOld.renameTo(dbTarget)) { "rollback failed" }
                 }
             } catch (rollbackError: Exception) {
-                throw RestoreException(
+                throw java.io.IOException(
                     "الاستعادة فشلت والرجوع للبيانات القديمة ما كملش.",
-                    error,
-                    restartNeeded = roomClosed
-                )
-            }
-            // If Room was closed, the UI still holds the old closed DAO even
-            // though the old file is back in place: the caller must restart
-            // the process, or adds/edits/deletes keep failing silently.
-            if (roomClosed) {
-                throw RestoreException(
-                    error.localizedMessage ?: "الاستعادة فشلت.",
-                    error,
-                    restartNeeded = true
+                    error
                 )
             }
             throw error
@@ -253,7 +238,7 @@ object BackupEngine {
             dbPrepared.delete()
             dbOld.delete()
             staging.deleteRecursively()
-            if (roomClosed) runCatching { AppDatabase.get(context) }
+            if (roomClosed) runCatching { AppDatabase.reopenAfterRestore(context) }
         }
     }
 

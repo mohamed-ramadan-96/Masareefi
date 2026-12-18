@@ -3,7 +3,6 @@ package com.mohamedramadan.masareefi.ui
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -42,12 +41,10 @@ import androidx.compose.ui.unit.dp
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.Scope
-import com.mohamedramadan.masareefi.MainActivity
 import com.mohamedramadan.masareefi.backup.BackupEngine
 import com.mohamedramadan.masareefi.backup.BackupFrequency
 import com.mohamedramadan.masareefi.backup.DriveBackupItem
 import com.mohamedramadan.masareefi.backup.DriveBackupScheduler
-import com.mohamedramadan.masareefi.backup.RestoreException
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -64,26 +61,6 @@ private fun Context.findActivity(): Activity {
         ctx = ctx.baseContext
     }
     error("No activity found")
-}
-
-/** One-shot message shown as a toast right after the post-restore restart. */
-const val KEY_PENDING_RESTORE_MESSAGE = "pending_restore_message"
-
-/**
- * Restarts the app process after a restore swapped the database file.
- * Without this the ViewModel keeps the old, closed DAO and every
- * add/edit/delete silently fails until the user clears data.
- */
-private fun Context.restartAppAfterRestore(message: String) {
-    getSharedPreferences(DriveBackupScheduler.PREFS, Context.MODE_PRIVATE)
-        .edit()
-        .putString(KEY_PENDING_RESTORE_MESSAGE, message)
-        .commit()
-    val intent = Intent(this, MainActivity::class.java).apply {
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-    }
-    startActivity(intent)
-    Runtime.getRuntime().exit(0)
 }
 
 /**
@@ -242,23 +219,11 @@ fun BackupCard(onRestored: () -> Unit) {
                 try {
                     withContext(Dispatchers.IO) { BackupEngine.restore(context, token, item) }
                     driveBackups = null
+                    // The data layer already rebound to the restored
+                    // database in place; just refresh the period and
+                    // confirm, with no restart and no flash.
                     onRestored()
-                    // The database file was swapped under the running
-                    // process; restart so everything rebinds to it. The
-                    // success toast shows right after the relaunch.
-                    context.restartAppAfterRestore("تمت الاستعادة بنجاح")
-                } catch (error: RestoreException) {
-                    if (error.restartNeeded) {
-                        context.restartAppAfterRestore(
-                            "الاستعادة فشلت: " +
-                                (error.localizedMessage ?: error.javaClass.simpleName)
-                        )
-                    } else {
-                        showError(
-                            "الاستعادة فشلت: " +
-                                (error.localizedMessage ?: error.javaClass.simpleName)
-                        )
-                    }
+                    context.confirmSaved("تمت الاستعادة بنجاح")
                 } catch (error: Exception) {
                     showError(
                         "الاستعادة فشلت: " +
@@ -352,19 +317,7 @@ fun BackupCard(onRestored: () -> Unit) {
                     }
                 }
                 onRestored()
-                context.restartAppAfterRestore("تمت الاستعادة بنجاح")
-            } catch (error: RestoreException) {
-                if (error.restartNeeded) {
-                    context.restartAppAfterRestore(
-                        "الاستعادة فشلت: " +
-                            (error.localizedMessage ?: error.javaClass.simpleName)
-                    )
-                } else {
-                    showError(
-                        "الاستعادة فشلت: " +
-                            (error.localizedMessage ?: error.javaClass.simpleName)
-                    )
-                }
+                context.confirmSaved("تمت الاستعادة بنجاح")
             } catch (error: Exception) {
                 showError(
                     "الاستعادة فشلت: " +
