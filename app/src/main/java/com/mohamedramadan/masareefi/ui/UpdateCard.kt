@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mohamedramadan.masareefi.BuildConfig
+import com.mohamedramadan.masareefi.update.InstallResult
 import com.mohamedramadan.masareefi.update.UpdateChecker
 import com.mohamedramadan.masareefi.update.UpdateInfo
 import kotlinx.coroutines.Dispatchers
@@ -172,10 +173,14 @@ private fun UpdateInstallDialog(info: UpdateInfo, onDismiss: () -> Unit) {
                 UpdateChecker.download(context, info) { value -> progress = value }
             }
             progress = 1f
-            val opened = withContext(Dispatchers.Main) { UpdateChecker.install(context, apk) }
+            val result = withContext(Dispatchers.Main) { UpdateChecker.install(context, apk) }
             downloading = false
-            if (!opened) {
-                message = "فعّل «تثبيت تطبيقات مجهولة» لمصاريفي، وبعدين اضغط تحديث تاني."
+            message = when (result) {
+                InstallResult.STARTED -> null
+                InstallResult.NEEDS_PERMISSION ->
+                    "فعّل «تثبيت تطبيقات مجهولة» لمصاريفي، وبعدين اضغط تحديث تاني."
+                InstallResult.WRONG_SIGNER ->
+                    "الملف اللي نزل مش متوقع (توقيع مختلف)، فمش هيتثبت."
             }
         } catch (t: Throwable) {
             downloading = false
