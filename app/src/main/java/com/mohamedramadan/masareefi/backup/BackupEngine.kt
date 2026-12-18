@@ -26,6 +26,17 @@ data class DriveBackupItem(
 )
 
 /**
+ * A restore failed after Room had already been closed to swap the database
+ * file. The running process still holds the old, closed DAO, so the app must
+ * restart before anything can read or write again — see BackupCard.
+ */
+class RestoreException(
+    message: String,
+    cause: Throwable,
+    val restartNeeded: Boolean
+) : Exception(message, cause)
+
+/**
  * Backup/restore for مصاريفي, following the same approach as Medical Rep
  * Manager: a zip holding a consistent snapshot of the Room database plus a
  * small manifest, uploaded to a "Masareefi" folder in the user's own Google
@@ -50,26 +61,43 @@ object BackupEngine {
 
     // ------------------------------------------------------------ local zip
 
-    /** Creates a validated backup zip in the cache dir and returns it. */
+    /** SQL for a consistent snapshot copy; the target file must not exist. */
+    internal fun vacuumIntoSql(path: String): String =
+        "VACUUM INTO '${path.replace("'", "''")}'"
+
+    /**
+     * Creates a validated backup zip in the cache dir and returns it.
+     *
+     * The database is never closed here: closing Room and reopening a new
+     * instance stranded the UI on the old, closed DAO, so every add/edit/
+     * delete after a backup silently failed until the process restarted
+     * (the automatic backup worker runs in the same process, so it could
+     * freeze the app too). VACUUM INTO takes a consistent snapshot while
+     * the database stays open.
+     */
     fun createLocalBackup(context: Context): File {
         val database = AppDatabase.get(context)
-        // Flush the WAL so the main database file is complete.
-        database.openHelper.writableDatabase
-            .query("PRAGMA wal_checkpoint(FULL)").use { cursor ->
-                check(cursor.moveToFirst() && cursor.getInt(0) == 0) {
-                    "تعذر تجهيز قاعدة البيانات للنسخ الاحتياطي."
-                }
-            }
-        val dbFile = context.getDatabasePath(AppDatabase.DB_NAME)
         val snapshot = File(context.cacheDir, "masareefi-snapshot-${UUID.randomUUID()}.db")
-        AppDatabase.closeInstance()
         try {
+            database.openHelper.writableDatabase.execSQL(vacuumIntoSql(snapshot.path))
+        } catch (_: Exception) {
+            // VACUUM INTO needs SQLite 3.27+ (Android 11+); minSdk is 24.
+            // Fallback: flush the WAL, then copy the file while Room stays
+            // open. A write landing mid-copy can tear the snapshot, but
+            // validateDatabaseFile below catches that and the backup fails
+            // loudly instead of freezing the app.
+            snapshot.delete()
+            database.openHelper.writableDatabase
+                .query("PRAGMA wal_checkpoint(FULL)").use { cursor ->
+                    check(cursor.moveToFirst() && cursor.getInt(0) == 0) {
+                        "تعذر تجهيز قاعدة البيانات للنسخ الاحتياطي."
+                    }
+                }
+            val dbFile = context.getDatabasePath(AppDatabase.DB_NAME)
             check(dbFile.isFile && dbFile.length() > 0) { "ملف قاعدة البيانات مش موجود." }
             FileInputStream(dbFile).use { input ->
                 FileOutputStream(snapshot).use { output -> input.copyTo(output) }
             }
-        } finally {
-            AppDatabase.get(context)
         }
 
         try {
@@ -204,9 +232,20 @@ object BackupEngine {
                     check(dbOld.renameTo(dbTarget)) { "rollback failed" }
                 }
             } catch (rollbackError: Exception) {
-                throw java.io.IOException(
+                throw RestoreException(
                     "الاستعادة فشلت والرجوع للبيانات القديمة ما كملش.",
-                    error
+                    error,
+                    restartNeeded = roomClosed
+                )
+            }
+            // If Room was closed, the UI still holds the old closed DAO even
+            // though the old file is back in place: the caller must restart
+            // the process, or adds/edits/deletes keep failing silently.
+            if (roomClosed) {
+                throw RestoreException(
+                    error.localizedMessage ?: "الاستعادة فشلت.",
+                    error,
+                    restartNeeded = true
                 )
             }
             throw error

@@ -50,4 +50,17 @@ class BackupSettingsTest {
             BackupEngine.backupsToDelete(items, uploadedId = "new")
         )
     }
+
+    @Test
+    fun `vacuum into quotes the snapshot path`() {
+        assertEquals(
+            "VACUUM INTO '/data/cache/snapshot.db'",
+            BackupEngine.vacuumIntoSql("/data/cache/snapshot.db")
+        )
+        // A quote in the path is escaped by doubling, never breaking out.
+        assertEquals(
+            "VACUUM INTO '/data/it''s.db'",
+            BackupEngine.vacuumIntoSql("/data/it's.db")
+        )
+    }
 }

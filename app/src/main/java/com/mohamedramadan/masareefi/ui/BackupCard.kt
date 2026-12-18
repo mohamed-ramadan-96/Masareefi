@@ -3,8 +3,8 @@ package com.mohamedramadan.masareefi.ui
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.net.Uri
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -17,7 +17,11 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
@@ -38,10 +42,12 @@ import androidx.compose.ui.unit.dp
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.Scope
+import com.mohamedramadan.masareefi.MainActivity
 import com.mohamedramadan.masareefi.backup.BackupEngine
 import com.mohamedramadan.masareefi.backup.BackupFrequency
 import com.mohamedramadan.masareefi.backup.DriveBackupItem
 import com.mohamedramadan.masareefi.backup.DriveBackupScheduler
+import com.mohamedramadan.masareefi.backup.RestoreException
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -58,6 +64,26 @@ private fun Context.findActivity(): Activity {
         ctx = ctx.baseContext
     }
     error("No activity found")
+}
+
+/** One-shot message shown as a toast right after the post-restore restart. */
+const val KEY_PENDING_RESTORE_MESSAGE = "pending_restore_message"
+
+/**
+ * Restarts the app process after a restore swapped the database file.
+ * Without this the ViewModel keeps the old, closed DAO and every
+ * add/edit/delete silently fails until the user clears data.
+ */
+private fun Context.restartAppAfterRestore(message: String) {
+    getSharedPreferences(DriveBackupScheduler.PREFS, Context.MODE_PRIVATE)
+        .edit()
+        .putString(KEY_PENDING_RESTORE_MESSAGE, message)
+        .commit()
+    val intent = Intent(this, MainActivity::class.java).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+    }
+    startActivity(intent)
+    Runtime.getRuntime().exit(0)
 }
 
 /**
@@ -89,6 +115,7 @@ fun BackupCard(onRestored: () -> Unit) {
     }
     var driveBackups by remember { mutableStateOf<List<DriveBackupItem>?>(null) }
     var restoreCandidate by remember { mutableStateOf<DriveBackupItem?>(null) }
+    var deleteCandidate by remember { mutableStateOf<DriveBackupItem?>(null) }
     var importCandidate by remember { mutableStateOf<Uri?>(null) }
     var pendingAction by remember { mutableStateOf<((String) -> Unit)?>(null) }
 
@@ -216,10 +243,47 @@ fun BackupCard(onRestored: () -> Unit) {
                     withContext(Dispatchers.IO) { BackupEngine.restore(context, token, item) }
                     driveBackups = null
                     onRestored()
-                    context.confirmSaved("تمت الاستعادة بنجاح")
+                    // The database file was swapped under the running
+                    // process; restart so everything rebinds to it. The
+                    // success toast shows right after the relaunch.
+                    context.restartAppAfterRestore("تمت الاستعادة بنجاح")
+                } catch (error: RestoreException) {
+                    if (error.restartNeeded) {
+                        context.restartAppAfterRestore(
+                            "الاستعادة فشلت: " +
+                                (error.localizedMessage ?: error.javaClass.simpleName)
+                        )
+                    } else {
+                        showError(
+                            "الاستعادة فشلت: " +
+                                (error.localizedMessage ?: error.javaClass.simpleName)
+                        )
+                    }
                 } catch (error: Exception) {
                     showError(
                         "الاستعادة فشلت: " +
+                            (error.localizedMessage ?: error.javaClass.simpleName)
+                    )
+                } finally {
+                    busy = false
+                }
+            }
+        }
+    }
+
+    fun deleteDriveBackup(item: DriveBackupItem) {
+        authorize { token ->
+            scope.launch {
+                busy = true
+                try {
+                    driveBackups = withContext(Dispatchers.IO) {
+                        BackupEngine.delete(token, item)
+                        BackupEngine.list(token)
+                    }
+                    context.confirmSaved("اتحذفت النسخة من Google Drive")
+                } catch (error: Exception) {
+                    showError(
+                        "حذف النسخة فشل: " +
                             (error.localizedMessage ?: error.javaClass.simpleName)
                     )
                 } finally {
@@ -288,7 +352,19 @@ fun BackupCard(onRestored: () -> Unit) {
                     }
                 }
                 onRestored()
-                context.confirmSaved("تمت الاستعادة بنجاح")
+                context.restartAppAfterRestore("تمت الاستعادة بنجاح")
+            } catch (error: RestoreException) {
+                if (error.restartNeeded) {
+                    context.restartAppAfterRestore(
+                        "الاستعادة فشلت: " +
+                            (error.localizedMessage ?: error.javaClass.simpleName)
+                    )
+                } else {
+                    showError(
+                        "الاستعادة فشلت: " +
+                            (error.localizedMessage ?: error.javaClass.simpleName)
+                    )
+                }
             } catch (error: Exception) {
                 showError(
                     "الاستعادة فشلت: " +
@@ -463,14 +539,30 @@ fun BackupCard(onRestored: () -> Unit) {
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         backups.forEach { item ->
-                            TextButton(
-                                onClick = {
-                                    driveBackups = null
-                                    restoreCandidate = item
-                                },
-                                modifier = Modifier.fillMaxWidth()
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(item.name)
+                                TextButton(
+                                    onClick = {
+                                        driveBackups = null
+                                        restoreCandidate = item
+                                    },
+                                    enabled = !busy,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(item.name)
+                                }
+                                IconButton(
+                                    onClick = { deleteCandidate = item },
+                                    enabled = !busy
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Delete,
+                                        contentDescription = "احذف النسخة ${item.name}",
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                }
                             }
                         }
                     }
@@ -478,6 +570,34 @@ fun BackupCard(onRestored: () -> Unit) {
             },
             confirmButton = {
                 TextButton(onClick = { driveBackups = null }) { Text("إلغاء") }
+            }
+        )
+    }
+
+    // Delete warning (Drive backup)
+    deleteCandidate?.let { item ->
+        AlertDialog(
+            onDismissRequest = { deleteCandidate = null },
+            title = { Text("حذف النسخة؟") },
+            text = {
+                Text(
+                    "النسخة «${item.name}»" +
+                        if (item.modifiedTime.isNotBlank()) {
+                            " بتاريخ ${item.modifiedTime.take(10)}"
+                        } else {
+                            ""
+                        } +
+                        " هتتحذف من Google Drive نهائيًا، ومش هتقدر ترجعها."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    deleteCandidate = null
+                    deleteDriveBackup(item)
+                }) { Text("احذف") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteCandidate = null }) { Text("إلغاء") }
             }
         )
     }
