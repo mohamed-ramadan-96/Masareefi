@@ -81,7 +81,15 @@ class Repository(private val dao: MasareefiDao) {
         val settings = settings()
         dao.upsertSettings(settings.copy(monthlyAmountCents = cents))
         val current = ensureMonthsUpToCurrent()
-        dao.updateMonthAmount(monthKey(current), cents)
+        val key = monthKey(current)
+        // The current month must always end up carrying the new amount: a
+        // plain UPDATE would silently change nothing if the row were missing,
+        // and the amount would then never appear on the month screen.
+        if (dao.getMonth(key) == null) {
+            dao.insertMonth(MonthEntity(key, cents))
+        } else {
+            dao.updateMonthAmount(key, cents)
+        }
     }
 
     suspend fun setMonthStartDay(day: Int) {
