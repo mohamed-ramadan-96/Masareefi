@@ -17,6 +17,9 @@ permissions:
 
 jobs:
   release:
+    # Only the main branch may publish, so a workflow run started from any other
+    # branch can never create a release with the signing key.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -62,7 +65,7 @@ jobs:
 
       - name: Refuse to publish an APK that is not signed with the permanent key
         env:
-          EXPECTED_SHA1: A5:C7:7C:AE:D7:AA:C5:84:E3:1A:EB:E4:7A:A4:D2:17:94:EB:C9:75
+          EXPECTED_SHA1: 97:FB:3D:3A:E1:F9:E6:95:85:7C:AF:87:5E:EB:96:CE:27:DF:A2:C9
         run: |
           set -euo pipefail
           APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
