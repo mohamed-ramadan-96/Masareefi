@@ -77,6 +77,13 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
     }
 }
 
+/** v2 -> v3: each bill payment records when it was paid. Old rows stay null. */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `bill_payments` ADD COLUMN `paidAtMillis` INTEGER")
+    }
+}
+
 @Database(
     entities = [
         SettingsEntity::class,
@@ -87,7 +94,7 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
         VariableExpenseEntity::class,
         FlowEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -96,7 +103,7 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         const val DB_NAME = "masareefi.db"
-        const val SCHEMA_VERSION = 2
+        const val SCHEMA_VERSION = 3
 
         private val _instanceFlow = MutableStateFlow<AppDatabase?>(null)
 
@@ -123,7 +130,7 @@ abstract class AppDatabase : RoomDatabase() {
                         context.applicationContext,
                         AppDatabase::class.java,
                         DB_NAME
-                    ).addMigrations(MIGRATION_1_2).build()
+                    ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
                         .also { _instanceFlow.value = it }
                 }
             }

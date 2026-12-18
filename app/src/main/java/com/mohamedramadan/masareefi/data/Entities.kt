@@ -59,7 +59,13 @@ data class MonthBillEntity(
 data class BillPaymentEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val monthBillId: Long,
-    val amountCents: Long
+    val amountCents: Long,
+    /**
+     * When this payment was recorded (epoch millis), shown on the bill as
+     * «اتدفعت يوم ... الساعة ...». Null for payments recorded before v3,
+     * whose time was never stored.
+     */
+    val paidAtMillis: Long? = null
 )
 
 /** A variable expense during a month: name + amount only, by design. */

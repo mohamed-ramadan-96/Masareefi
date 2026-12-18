@@ -54,7 +54,10 @@ fun UpdateCard() {
     var state by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
     var installing by remember { mutableStateOf<UpdateInfo?>(null) }
 
-    Card(elevation = CardDefaults.cardElevation(defaultElevation = 0.dp, pressedElevation = 0.dp)) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp, pressedElevation = 0.dp)
+    ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("التحديث", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(

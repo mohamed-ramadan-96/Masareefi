@@ -72,7 +72,9 @@ import com.mohamedramadan.masareefi.domain.FlowType
 import com.mohamedramadan.masareefi.domain.MonthSummary
 import com.mohamedramadan.masareefi.domain.billRemainingCents
 import com.mohamedramadan.masareefi.domain.centsToInputText
+import com.mohamedramadan.masareefi.domain.formatDateArabic
 import com.mohamedramadan.masareefi.domain.formatMoney
+import com.mohamedramadan.masareefi.domain.formatTime12h
 import com.mohamedramadan.masareefi.domain.isBillComplete
 import com.mohamedramadan.masareefi.domain.parseMoneyToCents
 import com.mohamedramadan.masareefi.domain.parseMonthKey
@@ -325,6 +327,7 @@ private fun MonthTab(viewModel: MainViewModel, goToSettings: () -> Unit) {
             BillCard(
                 bill = bill,
                 paidCents = data.paidCents(bill),
+                payments = data.paymentsByBill[bill.id] ?: emptyList(),
                 onAddPayment = { billForPayment = bill },
                 onShowPayments = { billForPaymentsList = bill }
             )
@@ -425,6 +428,7 @@ private fun MonthTab(viewModel: MainViewModel, goToSettings: () -> Unit) {
 private fun BillCard(
     bill: MonthBillEntity,
     paidCents: Long,
+    payments: List<BillPaymentEntity>,
     onAddPayment: () -> Unit,
     onShowPayments: () -> Unit
 ) {
@@ -471,6 +475,17 @@ private fun BillCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    // When it was paid (latest payment), date and 12-hour
+                    // time. Old payments have no stamp and show nothing.
+                    payments.mapNotNull { it.paidAtMillis }.maxOrNull()?.let { paidAt ->
+                        Text(
+                            (if (complete) "اتدفعت يوم " else "آخر دفعة يوم ") +
+                                "${formatDateArabic(paidAt)}، " +
+                                "الساعة ${formatTime12h(paidAt)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
                 if (paidCents > 0) {
                     TextButton(onClick = onShowPayments) { Text("الدفعات") }
@@ -852,8 +867,16 @@ private fun SettingsTab(viewModel: MainViewModel) {
             item { BackupCard(onRestored = { viewModel.refreshPeriods() }) }
             item {
                 // Monthly amount
-                Card(elevation = flatCardElevation()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    elevation = flatCardElevation()
+                ) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         SectionTitle("المبلغ الشهري")
                         Text(
                             "المرتب أو المبلغ اللي بيجيلك كل شهر، وبيتكرر لوحده.",
@@ -894,8 +917,16 @@ private fun SettingsTab(viewModel: MainViewModel) {
             }
             item {
                 // Month start day
-                Card(elevation = flatCardElevation()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    elevation = flatCardElevation()
+                ) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         SectionTitle("يوم بداية الشهر")
                         Text(
                             "الشهر بيبدأ من اليوم ده. الافتراضي يوم 1.",
@@ -903,9 +934,12 @@ private fun SettingsTab(viewModel: MainViewModel) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         var menuOpen by remember { mutableStateOf(false) }
-                        Box {
-                            OutlinedButton(onClick = { menuOpen = true }) {
-                                Text("يوم ${settings?.monthStartDay ?: 1}")
+                        Box(Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = { menuOpen = true },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("يوم ${settings?.monthStartDay ?: 1} من الشهر")
                             }
                             DropdownMenu(
                                 expanded = menuOpen,
@@ -929,7 +963,10 @@ private fun SettingsTab(viewModel: MainViewModel) {
             }
             item {
                 // The bills themselves live on their own screen, so this tab stays short.
-                Card(elevation = flatCardElevation()) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    elevation = flatCardElevation()
+                ) {
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -1188,11 +1225,20 @@ private fun PaymentsListDialog(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            "دفعة ${index + 1}",
-                            Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodyLarge
-                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "دفعة ${index + 1}",
+                                style = MaterialTheme.typography.bodyLarge
+                            )
+                            Text(
+                                payment.paidAtMillis?.let { paidAt ->
+                                    "${formatDateArabic(paidAt)}، " +
+                                        "الساعة ${formatTime12h(paidAt)}"
+                                } ?: "وقت الدفع مش متسجل",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         Text(
                             formatMoney(payment.amountCents),
                             fontWeight = FontWeight.Bold

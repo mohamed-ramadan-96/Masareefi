@@ -169,9 +169,20 @@ class Repository(context: Context) {
 
     // ---- Month actions ----
 
-    /** Adds one installment toward a bill. May exceed what remains. */
+    /**
+     * Adds one installment toward a bill, stamped with the current time so
+     * the bill can show when it was paid. May exceed what remains.
+     * Deleting the payment (unchecking) removes the stamp with it;
+     * re-adding stamps the new time.
+     */
     suspend fun addPayment(bill: MonthBillEntity, amountCents: Long) {
-        dao().insertPayment(BillPaymentEntity(monthBillId = bill.id, amountCents = amountCents))
+        dao().insertPayment(
+            BillPaymentEntity(
+                monthBillId = bill.id,
+                amountCents = amountCents,
+                paidAtMillis = System.currentTimeMillis()
+            )
+        )
     }
 
     suspend fun editPayment(payment: BillPaymentEntity, amountCents: Long) {

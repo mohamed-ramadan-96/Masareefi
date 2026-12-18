@@ -45,11 +45,10 @@ import com.mohamedramadan.masareefi.backup.BackupEngine
 import com.mohamedramadan.masareefi.backup.BackupFrequency
 import com.mohamedramadan.masareefi.backup.DriveBackupItem
 import com.mohamedramadan.masareefi.backup.DriveBackupScheduler
+import com.mohamedramadan.masareefi.domain.backupFileName
+import com.mohamedramadan.masareefi.domain.formatDateAndTimeLines
 import java.io.File
 import java.io.FileOutputStream
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -61,6 +60,13 @@ private fun Context.findActivity(): Activity {
         ctx = ctx.baseContext
     }
     error("No activity found")
+}
+
+/** Date line and time line for a backup, newest-format, 12-hour. */
+private fun backupDateTimeLines(item: DriveBackupItem): Pair<String, String>? {
+    val millis = BackupEngine.backupTimeMillis(item)
+    if (millis <= 0L) return null
+    return formatDateAndTimeLines(millis)
 }
 
 /**
@@ -329,9 +335,11 @@ fun BackupCard(onRestored: () -> Unit) {
         }
     }
 
-    Card {
+    Card(Modifier.fillMaxWidth()) {
         Column(
-            Modifier.padding(16.dp),
+            Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
@@ -347,12 +355,15 @@ fun BackupCard(onRestored: () -> Unit) {
             )
 
             if (lastBackupAt > 0) {
+                val (dateLine, timeLine) = formatDateAndTimeLines(lastBackupAt)
                 Text(
-                    "آخر نسخة: " + SimpleDateFormat(
-                        "yyyy-MM-dd HH:mm",
-                        Locale.US
-                    ).format(Date(lastBackupAt)),
+                    "آخر نسخة: $dateLine",
                     style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    timeLine,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             lastError?.let { error ->
@@ -459,11 +470,9 @@ fun BackupCard(onRestored: () -> Unit) {
             ) {
                 OutlinedButton(
                     onClick = {
-                        val stamp = SimpleDateFormat(
-                            "yyyy-MM-dd_HH-mm-ss",
-                            Locale.US
-                        ).format(Date())
-                        exportLauncher.launch("Masareefi_$stamp.zip")
+                        exportLauncher.launch(
+                            backupFileName(System.currentTimeMillis())
+                        )
                     },
                     enabled = !busy,
                     modifier = Modifier.weight(1f)
@@ -491,7 +500,9 @@ fun BackupCard(onRestored: () -> Unit) {
                     Text("مفيش نسخ على Drive لسه.")
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        backups.forEach { item ->
+                        // Newest on top, by actual backup time.
+                        BackupEngine.sortedNewestFirst(backups)
+                            .forEachIndexed { index, item ->
                             Row(
                                 Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
@@ -504,7 +515,24 @@ fun BackupCard(onRestored: () -> Unit) {
                                     enabled = !busy,
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Text(item.name)
+                                    Column(Modifier.fillMaxWidth()) {
+                                        val lines = backupDateTimeLines(item)
+                                        if (lines != null) {
+                                            Text(
+                                                "نسخة ${lines.first}" +
+                                                    if (index == 0) " • الأحدث" else "",
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                lines.second,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme
+                                                    .colorScheme.onSurfaceVariant
+                                            )
+                                        } else {
+                                            Text(item.name)
+                                        }
+                                    }
                                 }
                                 IconButton(
                                     onClick = { deleteCandidate = item },
@@ -533,14 +561,15 @@ fun BackupCard(onRestored: () -> Unit) {
             onDismissRequest = { deleteCandidate = null },
             title = { Text("حذف النسخة؟") },
             text = {
+                val lines = backupDateTimeLines(item)
                 Text(
-                    "النسخة «${item.name}»" +
-                        if (item.modifiedTime.isNotBlank()) {
-                            " بتاريخ ${item.modifiedTime.take(10)}"
-                        } else {
-                            ""
-                        } +
-                        " هتتحذف من Google Drive نهائيًا، ومش هتقدر ترجعها."
+                    if (lines != null) {
+                        "نسخة ${lines.first}\n${lines.second}\n\n" +
+                            "هتتحذف من Google Drive نهائيًا، ومش هتقدر ترجعها."
+                    } else {
+                        "النسخة «${item.name}» هتتحذف من Google Drive " +
+                            "نهائيًا، ومش هتقدر ترجعها."
+                    }
                 )
             },
             confirmButton = {
@@ -561,9 +590,16 @@ fun BackupCard(onRestored: () -> Unit) {
             onDismissRequest = { restoreCandidate = null },
             title = { Text("استعادة النسخة؟") },
             text = {
+                val lines = backupDateTimeLines(item)
                 Text(
-                    "بياناتك الحالية هتتستبدل ببيانات النسخة «${item.name}». " +
-                        "اللي سجلته بعد النسخة دي هيضيع."
+                    if (lines != null) {
+                        "بياناتك الحالية هتتستبدل ببيانات نسخة " +
+                            "${lines.first}\n${lines.second}\n\n" +
+                            "اللي سجلته بعد النسخة دي هيضيع."
+                    } else {
+                        "بياناتك الحالية هتتستبدل ببيانات النسخة «${item.name}». " +
+                            "اللي سجلته بعد النسخة دي هيضيع."
+                    }
                 )
             },
             confirmButton = {

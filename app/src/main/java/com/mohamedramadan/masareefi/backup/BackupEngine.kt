@@ -3,15 +3,15 @@ package com.mohamedramadan.masareefi.backup
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import com.mohamedramadan.masareefi.data.AppDatabase
+import com.mohamedramadan.masareefi.domain.backupFileName
+import com.mohamedramadan.masareefi.domain.parseBackupFileNameTime
+import com.mohamedramadan.masareefi.domain.parseDriveModifiedTime
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -91,8 +91,9 @@ object BackupEngine {
 
         try {
             validateDatabaseFile(snapshot)
-            val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
-            val output = File(context.cacheDir, "Masareefi_$stamp.zip")
+            // 12-hour name with AM/PM, e.g. Masareefi_2026-12-18_10-30-00-PM.zip.
+            // Old 24-hour names still parse and sort by actual time below.
+            val output = File(context.cacheDir, backupFileName(System.currentTimeMillis()))
             val manifest = JSONObject()
                 .put("app", "masareefi")
                 .put("version", 1)
@@ -290,15 +291,33 @@ object BackupEngine {
     }
 
     /**
-     * Backups beyond the newest [MAX_BACKUPS], oldest first to delete.
-     * Names are Masareefi_yyyy-MM-dd_HH-mm-ss.zip, so sorting by name
-     * descending is newest-first. The just-uploaded backup is never deleted.
+     * When a backup was actually made: from its file name (new 12-hour
+     * AM/PM names and old 24-hour names both parse), falling back to
+     * Drive's modifiedTime. Sorting must use this, never the raw name —
+     * "10-30-PM" sorts before "09-00-AM" as text but is later in the day.
+     */
+    internal fun backupTimeMillis(item: DriveBackupItem): Long =
+        parseBackupFileNameTime(item.name)
+            ?: parseDriveModifiedTime(item.modifiedTime)
+            ?: 0L
+
+    /** Newest backup first, by actual time. */
+    internal fun sortedNewestFirst(items: List<DriveBackupItem>): List<DriveBackupItem> =
+        items.sortedWith(
+            compareByDescending<DriveBackupItem> { backupTimeMillis(it) }
+                .thenByDescending { parseDriveModifiedTime(it.modifiedTime) ?: 0L }
+                .thenByDescending { it.name }
+        )
+
+    /**
+     * Backups beyond the newest [MAX_BACKUPS], to delete. The just-uploaded
+     * backup is never deleted.
      */
     internal fun backupsToDelete(
         items: List<DriveBackupItem>,
         uploadedId: String
     ): List<DriveBackupItem> =
-        items.sortedByDescending { it.name }
+        sortedNewestFirst(items)
             .drop(MAX_BACKUPS)
             .filter { it.id != uploadedId }
 
@@ -330,14 +349,18 @@ object BackupEngine {
             val files = JSONObject(
                 connection.inputStream.bufferedReader().use { it.readText() }
             ).optJSONArray("files") ?: JSONArray()
-            return (0 until files.length()).map { index ->
-                val item = files.getJSONObject(index)
-                DriveBackupItem(
-                    item.getString("id"),
-                    item.optString("name"),
-                    item.optString("modifiedTime")
-                )
-            }
+            // Newest first by actual backup time, so the top row of the
+            // list is always the latest backup.
+            return sortedNewestFirst(
+                (0 until files.length()).map { index ->
+                    val item = files.getJSONObject(index)
+                    DriveBackupItem(
+                        item.getString("id"),
+                        item.optString("name"),
+                        item.optString("modifiedTime")
+                    )
+                }
+            )
         } finally {
             connection.disconnect()
         }
