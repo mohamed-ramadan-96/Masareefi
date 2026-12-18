@@ -66,6 +66,22 @@ class LogicTest {
     }
 
     @Test
+    fun `monthly amount is the remaining before any spending`() {
+        // Regression: a month that carries the monthly amount must show it as
+        // the remaining balance, with nothing spent yet.
+        val summary = summarizeMonth(
+            monthlyAmountCents = 1_000_000,
+            bills = emptyList(),
+            variableExpensesCents = emptyList(),
+            flows = emptyList()
+        )
+        assertEquals(1_000_000, summary.remainingCents)
+        assertEquals(1_000_000, summary.afterBillsCents)
+        assertEquals(0, summary.spentCents)
+        assertEquals(0, summary.unpaidBillsCents)
+    }
+
+    @Test
     fun `bill paid in installments`() {
         // Bill of 1,000: paid 200 now, 800 still owed.
         assertEquals(80_000, billRemainingCents(100_000, 20_000))
