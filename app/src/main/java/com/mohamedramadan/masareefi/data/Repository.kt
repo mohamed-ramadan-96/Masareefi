@@ -127,6 +127,15 @@ class Repository(context: Context) {
         }
     }
 
+    /**
+     * Sets (or with null, clears) the starting amount for one specific
+     * month only. The recurring amount and other months are untouched.
+     */
+    suspend fun setMonthAmountOverride(period: YearMonth, cents: Long?) {
+        createMonthIfMissing(period, settings())
+        dao().updateMonthOverride(monthKey(period), cents)
+    }
+
     suspend fun setMonthStartDay(day: Int) {
         val settings = settings()
         dao().upsertSettings(settings.copy(monthStartDay = day.coerceIn(1, 28)))

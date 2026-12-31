@@ -25,6 +25,8 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -47,6 +49,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -59,6 +63,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.mohamedramadan.masareefi.data.BillPaymentEntity
@@ -72,6 +78,7 @@ import com.mohamedramadan.masareefi.domain.FlowType
 import com.mohamedramadan.masareefi.domain.MonthSummary
 import com.mohamedramadan.masareefi.domain.billRemainingCents
 import com.mohamedramadan.masareefi.domain.centsToInputText
+import com.mohamedramadan.masareefi.domain.effectiveMonthAmountCents
 import com.mohamedramadan.masareefi.domain.formatDateArabic
 import com.mohamedramadan.masareefi.domain.formatMoney
 import com.mohamedramadan.masareefi.domain.formatTime12h
@@ -90,11 +97,52 @@ private enum class Tab(val label: String) {
     SETTINGS("الإعدادات")
 }
 
+/** True while amounts are hidden behind the eye toggle. Starts hidden. */
+val LocalAmountsHidden = compositionLocalOf { true }
+
+/**
+ * Every displayed amount goes through here: masked while the eye is
+ * closed, so no list/summary/dialog leaks a number. Typing fields keep
+ * their raw text (that is the user's own action).
+ */
+@Composable
+fun moneyText(cents: Long): String =
+    if (LocalAmountsHidden.current) "•••• جنيه" else formatMoney(cents)
+
 @Composable
 fun MasareefiApp(viewModel: MainViewModel) {
     var tab by remember { mutableStateOf(Tab.MONTH) }
+    // Amounts start hidden on every app open; the eye reveals them.
+    var amountsHidden by remember { mutableStateOf(true) }
 
+    CompositionLocalProvider(LocalAmountsHidden provides amountsHidden) {
     Scaffold(
+        topBar = {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    "مصاريفي",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                IconButton(onClick = { amountsHidden = !amountsHidden }) {
+                    Icon(
+                        if (amountsHidden) Icons.Filled.VisibilityOff
+                        else Icons.Filled.Visibility,
+                        contentDescription = if (amountsHidden) {
+                            "إظهار المبالغ"
+                        } else {
+                            "إخفاء المبالغ"
+                        }
+                    )
+                }
+            }
+        },
         bottomBar = {
             NavigationBar {
                 NavigationBarItem(
@@ -141,10 +189,13 @@ fun MasareefiApp(viewModel: MainViewModel) {
             LaunchUpdateCheck()
         }
     }
+    }
 }
 
 private fun MonthData.summary(): MonthSummary = summarizeMonth(
-    monthlyAmountCents = month?.monthlyAmountCents ?: 0,
+    monthlyAmountCents = month?.let {
+        effectiveMonthAmountCents(it.monthlyAmountCents, it.overrideAmountCents)
+    } ?: 0,
     bills = bills.map { BillState(it.defaultAmountCents, paidCents(it)) },
     variableExpensesCents = expenses.map { it.amountCents },
     flows = flows.map { FlowState(it.type, it.amountCents) }
@@ -182,6 +233,7 @@ private fun MonthTab(viewModel: MainViewModel, goToSettings: () -> Unit) {
     var showAddExpense by remember { mutableStateOf(false) }
     var expenseToEdit by remember { mutableStateOf<VariableExpenseEntity?>(null) }
     var showAddIncome by remember { mutableStateOf(false) }
+    var showEditMonthAmount by remember { mutableStateOf(false) }
 
     val isEmptySetup = (settings?.monthlyAmountCents ?: 0) == 0L &&
         templates.isEmpty() && data.bills.isEmpty() && data.expenses.isEmpty()
@@ -260,7 +312,7 @@ private fun MonthTab(viewModel: MainViewModel, goToSettings: () -> Unit) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("المتبقي الحالي", style = MaterialTheme.typography.labelLarge)
                     Text(
-                        formatMoney(summary.remainingCents),
+                        moneyText(summary.remainingCents),
                         style = MaterialTheme.typography.headlineLarge,
                         fontWeight = FontWeight.Bold,
                         color = if (summary.remainingCents < 0) {
@@ -270,10 +322,26 @@ private fun MonthTab(viewModel: MainViewModel, goToSettings: () -> Unit) {
                         }
                     )
                     SummaryRow(
-                        "المبلغ الشهري",
-                        data.month?.monthlyAmountCents ?: 0,
-                        onClick = goToSettings
+                        if (data.month?.overrideAmountCents != null) {
+                            "مبلغ الشهر ده"
+                        } else {
+                            "المبلغ الشهري"
+                        },
+                        data.month?.let {
+                            effectiveMonthAmountCents(
+                                it.monthlyAmountCents, it.overrideAmountCents
+                            )
+                        } ?: 0,
+                        onClick = { showEditMonthAmount = true }
                     )
+                    if (data.month?.overrideAmountCents != null) {
+                        Text(
+                            "معدّل للشهر ده بس — الافتراضي " +
+                                moneyText(data.month.monthlyAmountCents),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
                     HorizontalDivider()
                     SummaryRow("لسه فواتير ما اتدفعتش", summary.unpaidBillsCents)
                     SummaryRow("هيتبقى بعد دفعها", summary.afterBillsCents, bold = true)
@@ -307,7 +375,7 @@ private fun MonthTab(viewModel: MainViewModel, goToSettings: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(expense.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    Text(formatMoney(expense.amountCents), fontWeight = FontWeight.Bold)
+                    Text(moneyText(expense.amountCents), fontWeight = FontWeight.Bold)
                     IconButton(onClick = { expenseToEdit = expense }) {
                         Icon(Icons.Filled.Edit, contentDescription = "تعديل")
                     }
@@ -404,6 +472,28 @@ private fun MonthTab(viewModel: MainViewModel, goToSettings: () -> Unit) {
             }
         )
     }
+    if (showEditMonthAmount) {
+        MonthAmountDialog(
+            period = period,
+            effectiveCents = data.month?.let {
+                effectiveMonthAmountCents(it.monthlyAmountCents, it.overrideAmountCents)
+            } ?: (settings?.monthlyAmountCents ?: 0),
+            defaultCents = data.month?.monthlyAmountCents
+                ?: (settings?.monthlyAmountCents ?: 0),
+            hasOverride = data.month?.overrideAmountCents != null,
+            onDismiss = { showEditMonthAmount = false },
+            onConfirm = { cents ->
+                viewModel.setMonthAmountOverride(period, cents)
+                showEditMonthAmount = false
+                context.confirmSaved()
+            },
+            onClearOverride = {
+                viewModel.setMonthAmountOverride(period, null)
+                showEditMonthAmount = false
+                context.confirmSaved()
+            }
+        )
+    }
     if (showAddIncome) {
         ChoiceAmountDialog(
             title = "دخل إضافي",
@@ -463,14 +553,14 @@ private fun BillCard(
                     Text(
                         when {
                             complete && paidCents > bill.defaultAmountCents ->
-                                "مكتملة — دفعت ${formatMoney(paidCents)} " +
-                                    "والقيمة ${formatMoney(bill.defaultAmountCents)}"
-                            complete -> "مكتملة — ${formatMoney(paidCents)}"
+                                "مكتملة — دفعت ${moneyText(paidCents)} " +
+                                    "والقيمة ${moneyText(bill.defaultAmountCents)}"
+                            complete -> "مكتملة — ${moneyText(paidCents)}"
                             paidCents > 0 ->
-                                "اتدفع ${formatMoney(paidCents)} من " +
-                                    "${formatMoney(bill.defaultAmountCents)} • " +
-                                    "فاضل ${formatMoney(remaining)}"
-                            else -> formatMoney(bill.defaultAmountCents)
+                                "اتدفع ${moneyText(paidCents)} من " +
+                                    "${moneyText(bill.defaultAmountCents)} • " +
+                                    "فاضل ${moneyText(remaining)}"
+                            else -> moneyText(bill.defaultAmountCents)
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -539,7 +629,7 @@ private fun SummaryRow(
             }
         }
         Text(
-            formatMoney(cents),
+            moneyText(cents),
             style = MaterialTheme.typography.bodyLarge,
             fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
             color = if (cents < 0) MaterialTheme.colorScheme.error
@@ -602,7 +692,9 @@ private fun HistoryTab(viewModel: MainViewModel, openMonth: (YearMonth) -> Unit)
             val expenses = expensesByMonth[month.monthKey] ?: emptyList()
             val flows = flowsByMonth[month.monthKey] ?: emptyList()
             val summary = summarizeMonth(
-                monthlyAmountCents = month.monthlyAmountCents,
+                monthlyAmountCents = effectiveMonthAmountCents(
+                    month.monthlyAmountCents, month.overrideAmountCents
+                ),
                 bills = bills.map { bill ->
                     BillState(
                         bill.defaultAmountCents,
@@ -645,20 +737,25 @@ private fun HistoryTab(viewModel: MainViewModel, openMonth: (YearMonth) -> Unit)
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            "صرفت ${formatMoney(summary.spentCents)}",
+                            "صرفت ${moneyText(summary.spentCents)}",
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.Bold
                         )
                     }
                     Text(
-                        "المتبقي: ${formatMoney(summary.remainingCents)}" +
+                        (if (month.overrideAmountCents != null) {
+                            "مبلغ الشهر معدّل • "
+                        } else {
+                            ""
+                        }) +
+                        "المتبقي: ${moneyText(summary.remainingCents)}" +
                             if (summary.unpaidBillsCents > 0) {
-                                " • لسه فواتير: ${formatMoney(summary.unpaidBillsCents)}"
+                                " • لسه فواتير: ${moneyText(summary.unpaidBillsCents)}"
                             } else {
                                 ""
                             } +
                             if (toSavings > 0) {
-                                " • للتحويشة: ${formatMoney(toSavings)}"
+                                " • للتحويشة: ${moneyText(toSavings)}"
                             } else {
                                 ""
                             },
@@ -715,12 +812,12 @@ private fun SavingsTab(viewModel: MainViewModel) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("رصيد التحويشة", style = MaterialTheme.typography.labelLarge)
                     Text(
-                        formatMoney(balance),
+                        moneyText(balance),
                         style = MaterialTheme.typography.headlineLarge,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        "المتبقي في الشهر الحالي: ${formatMoney(monthRemaining)}",
+                        "المتبقي في الشهر الحالي: ${moneyText(monthRemaining)}",
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
@@ -771,7 +868,7 @@ private fun SavingsTab(viewModel: MainViewModel) {
                     val incoming = flow.type == FlowType.TO_SAVINGS ||
                         flow.type == FlowType.EXTRA_INCOME_SAVINGS
                     Text(
-                        (if (incoming) "+ " else "− ") + formatMoney(flow.amountCents),
+                        (if (incoming) "+ " else "− ") + moneyText(flow.amountCents),
                         fontWeight = FontWeight.Bold,
                         color = if (incoming) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.error
@@ -787,7 +884,7 @@ private fun SavingsTab(viewModel: MainViewModel) {
         AmountDialog(
             title = "تحويل للتحويشة",
             confirmLabel = "حوّل",
-            hint = "هيتخصم من متبقي الشهر الحالي (${formatMoney(monthRemaining)}).",
+            hint = "هيتخصم من متبقي الشهر الحالي (${moneyText(monthRemaining)}).",
             maxCents = monthRemaining,
             maxError = "المبلغ أكبر من متبقي الشهر.",
             onDismiss = { showTransfer = false },
@@ -893,6 +990,11 @@ private fun SettingsTab(viewModel: MainViewModel) {
                         OutlinedTextField(
                             value = amountText,
                             onValueChange = { amountText = it; amountError = null },
+                            visualTransformation = if (LocalAmountsHidden.current) {
+                                PasswordVisualTransformation()
+                            } else {
+                                VisualTransformation.None
+                            },
                             label = { Text("المبلغ بالجنيه") },
                             singleLine = true,
                             isError = amountError != null,
@@ -997,6 +1099,7 @@ private fun SettingsTab(viewModel: MainViewModel) {
                 }
             }
 
+            item { LockSettingsCard() }
             item { UpdateCard() }
             item {
                 Text(
@@ -1125,7 +1228,7 @@ private fun BillsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(template.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    Text(formatMoney(template.defaultAmountCents), fontWeight = FontWeight.Bold)
+                    Text(moneyText(template.defaultAmountCents), fontWeight = FontWeight.Bold)
                     IconButton(onClick = { onEdit(template) }) {
                         Icon(Icons.Filled.Edit, contentDescription = "تعديل")
                     }
@@ -1140,6 +1243,58 @@ private fun BillsScreen(
 }
 
 // ------------------------------------------------------------------ Dialogs
+
+/**
+ * Edit the starting amount for ONE month (e.g. salary cut by leave)
+ * without touching the recurring amount in settings.
+ */
+@Composable
+private fun MonthAmountDialog(
+    period: YearMonth,
+    effectiveCents: Long,
+    defaultCents: Long,
+    hasOverride: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (Long) -> Unit,
+    onClearOverride: () -> Unit
+) {
+    var amountText by remember(period, effectiveCents) {
+        mutableStateOf(centsToInputText(effectiveCents))
+    }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("تعديل مبلغ الشهر ده") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "المبلغ اللي هيبتدي بيه ${periodLabel(period)} بس، " +
+                        "لو المرتب قل الشهر ده مثلًا بسبب إجازات. " +
+                        "المبلغ الشهري الافتراضي في الإعدادات " +
+                        "(${moneyText(defaultCents)}) مش هيتغير، " +
+                        "وباقي الشهور مش هتتأثر."
+                )
+                AmountField(amountText, { amountText = it; error = null }, error)
+                if (hasOverride) {
+                    TextButton(onClick = onClearOverride) {
+                        Text("رجوع للافتراضي (${moneyText(defaultCents)})")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val cents = parseMoneyToCents(amountText)
+                if (cents == null) {
+                    error = "اكتب مبلغ صح."
+                } else {
+                    onConfirm(cents)
+                }
+            }) { Text("احفظ للشهر ده") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
+    )
+}
 
 /** Add one installment toward a bill; prefilled with what remains. */
 @Composable
@@ -1162,14 +1317,14 @@ private fun PaymentDialog(
                 Text(
                     when {
                         paidCents == 0L ->
-                            "قيمة الفاتورة ${formatMoney(bill.defaultAmountCents)}. " +
+                            "قيمة الفاتورة ${moneyText(bill.defaultAmountCents)}. " +
                                 "ادفعها كلها أو جزء منها، والباقي يفضل باين."
                         remaining > 0 ->
-                            "اتدفع ${formatMoney(paidCents)} من " +
-                                "${formatMoney(bill.defaultAmountCents)}، " +
-                                "وفاضل ${formatMoney(remaining)}."
+                            "اتدفع ${moneyText(paidCents)} من " +
+                                "${moneyText(bill.defaultAmountCents)}، " +
+                                "وفاضل ${moneyText(remaining)}."
                         else ->
-                            "الفاتورة مكتملة (${formatMoney(paidCents)}). " +
+                            "الفاتورة مكتملة (${moneyText(paidCents)}). " +
                                 "تقدر تضيف دفعة زيادة لو دفعت أكتر."
                     }
                 )
@@ -1210,9 +1365,9 @@ private fun PaymentsListDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "القيمة ${formatMoney(bill.defaultAmountCents)} • " +
-                        "اتدفع ${formatMoney(paidCents)}" +
-                        if (remaining > 0) " • فاضل ${formatMoney(remaining)}" else " • مكتملة"
+                    "القيمة ${moneyText(bill.defaultAmountCents)} • " +
+                        "اتدفع ${moneyText(paidCents)}" +
+                        if (remaining > 0) " • فاضل ${moneyText(remaining)}" else " • مكتملة"
                 )
                 if (payments.isEmpty()) {
                     Text(
@@ -1240,7 +1395,7 @@ private fun PaymentsListDialog(
                             )
                         }
                         Text(
-                            formatMoney(payment.amountCents),
+                            moneyText(payment.amountCents),
                             fontWeight = FontWeight.Bold
                         )
                         IconButton(onClick = { paymentToEdit = payment }) {

@@ -14,8 +14,8 @@ android {
         applicationId = "com.mohamedramadan.masareefi"
         minSdk = 24
         targetSdk = 36
-        versionCode = 9
-        versionName = "0.2.7"
+        versionCode = 10
+        versionName = "0.2.8"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
@@ -99,6 +99,8 @@ dependencies {
     // and the daily automatic backup worker, same as Medical Rep Manager.
     implementation("com.google.android.gms:play-services-auth:22.0.0")
     implementation("androidx.work:work-runtime-ktx:2.10.1")
+    // Fingerprint lock with device-credential (PIN/pattern) fallback.
+    implementation("androidx.biometric:biometric:1.1.0")
 
     testImplementation("junit:junit:4.13.2")
 

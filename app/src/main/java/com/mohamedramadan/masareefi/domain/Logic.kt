@@ -52,6 +52,10 @@ enum class FlowType {
  * paid so far across all installments. The paid total may exceed the
  * default (e.g. expected 100, paid 200).
  */
+/** A month's starting amount: its own override when set, else the default snapshot. */
+fun effectiveMonthAmountCents(monthlyAmountCents: Long, overrideAmountCents: Long?): Long =
+    overrideAmountCents ?: monthlyAmountCents
+
 data class BillState(
     val defaultAmountCents: Long,
     val paidCents: Long

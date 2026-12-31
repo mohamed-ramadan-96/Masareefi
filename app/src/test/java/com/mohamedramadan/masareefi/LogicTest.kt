@@ -5,6 +5,7 @@ import com.mohamedramadan.masareefi.domain.FlowState
 import com.mohamedramadan.masareefi.domain.FlowType
 import com.mohamedramadan.masareefi.domain.billRemainingCents
 import com.mohamedramadan.masareefi.domain.centsToInputText
+import com.mohamedramadan.masareefi.domain.effectiveMonthAmountCents
 import com.mohamedramadan.masareefi.domain.isBillComplete
 import com.mohamedramadan.masareefi.domain.formatMoney
 import com.mohamedramadan.masareefi.domain.parseMoneyToCents
@@ -43,6 +44,38 @@ class LogicTest {
     @Test
     fun `start day is clamped to 28`() {
         assertEquals(YearMonth.of(2026, 2), periodOf(LocalDate.of(2026, 2, 28), 31))
+    }
+
+    // ---- Per-month amount override ----
+
+    @Test
+    fun `override wins over the default monthly amount`() {
+        // Salary 10,000, this month only 8,000 (leave).
+        assertEquals(800_000L, effectiveMonthAmountCents(1_000_000, 800_000))
+    }
+
+    @Test
+    fun `no override uses the default monthly amount`() {
+        assertEquals(1_000_000L, effectiveMonthAmountCents(1_000_000, null))
+    }
+
+    @Test
+    fun `changing the default does not overwrite an override`() {
+        // Default raised to 12,000 later; the overridden month stays 8,000,
+        // a normal month follows the new default.
+        assertEquals(800_000L, effectiveMonthAmountCents(1_200_000, 800_000))
+        assertEquals(1_200_000L, effectiveMonthAmountCents(1_200_000, null))
+    }
+
+    @Test
+    fun `override feeds the summary remaining`() {
+        val summary = summarizeMonth(
+            monthlyAmountCents = effectiveMonthAmountCents(1_000_000, 800_000),
+            bills = emptyList(),
+            variableExpensesCents = listOf(100_000),
+            flows = emptyList()
+        )
+        assertEquals(700_000L, summary.remainingCents)
     }
 
     // ---- Month summary ----

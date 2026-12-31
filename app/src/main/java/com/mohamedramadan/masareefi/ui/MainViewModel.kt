@@ -134,6 +134,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _selectedPeriod.value = current
     }
 
+    fun setMonthAmountOverride(period: YearMonth, cents: Long?) = viewModelScope.launch {
+        repo.setMonthAmountOverride(period, cents)
+    }
+
     fun setMonthStartDay(day: Int) = viewModelScope.launch {
         repo.setMonthStartDay(day)
         val current = repo.ensureMonthsUpToCurrent()

@@ -32,7 +32,13 @@ data class BillTemplateEntity(
 data class MonthEntity(
     /** Period key, "yyyy-MM" of the period start. */
     @PrimaryKey val monthKey: String,
-    val monthlyAmountCents: Long
+    val monthlyAmountCents: Long,
+    /**
+     * Starting amount for THIS month only (e.g. salary reduced by leave),
+     * set from the month screen. Null = use [monthlyAmountCents]. Changing
+     * the recurring amount in settings never touches this.
+     */
+    val overrideAmountCents: Long? = null
 )
 
 /**

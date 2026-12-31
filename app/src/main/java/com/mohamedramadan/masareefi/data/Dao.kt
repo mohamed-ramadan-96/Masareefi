@@ -56,6 +56,9 @@ interface MasareefiDao {
     @Query("UPDATE months SET monthlyAmountCents = :amount WHERE monthKey = :key")
     suspend fun updateMonthAmount(key: String, amount: Long)
 
+    @Query("UPDATE months SET overrideAmountCents = :amount WHERE monthKey = :key")
+    suspend fun updateMonthOverride(key: String, amount: Long?)
+
     // ---- Month bills ----
     @Query("SELECT * FROM month_bills WHERE monthKey = :key ORDER BY sortOrder, id")
     fun observeMonthBills(key: String): Flow<List<MonthBillEntity>>

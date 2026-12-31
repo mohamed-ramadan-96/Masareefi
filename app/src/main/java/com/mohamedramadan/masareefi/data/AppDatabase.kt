@@ -84,6 +84,13 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
     }
 }
 
+/** v3 -> v4: a month can carry its own starting-amount override. */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `months` ADD COLUMN `overrideAmountCents` INTEGER")
+    }
+}
+
 @Database(
     entities = [
         SettingsEntity::class,
@@ -94,7 +101,7 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
         VariableExpenseEntity::class,
         FlowEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -103,7 +110,7 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         const val DB_NAME = "masareefi.db"
-        const val SCHEMA_VERSION = 3
+        const val SCHEMA_VERSION = 4
 
         private val _instanceFlow = MutableStateFlow<AppDatabase?>(null)
 
@@ -130,7 +137,7 @@ abstract class AppDatabase : RoomDatabase() {
                         context.applicationContext,
                         AppDatabase::class.java,
                         DB_NAME
-                    ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
+                    ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build()
                         .also { _instanceFlow.value = it }
                 }
             }
