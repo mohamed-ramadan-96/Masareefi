@@ -181,9 +181,15 @@ fun parseMoneyToCents(input: String): Long? {
         return null
     }
     if (value.signum() < 0) return null
-    return value.setScale(2, RoundingMode.HALF_UP)
-        .movePointRight(2)
-        .toLong()
+    // toLongExact, not toLong: an absurdly long typed amount must be
+    // rejected, not silently wrapped into a wrong (even negative) value.
+    return try {
+        value.setScale(2, RoundingMode.HALF_UP)
+            .movePointRight(2)
+            .longValueExact()
+    } catch (e: ArithmeticException) {
+        null
+    }
 }
 
 /** Plain editable text for an amount, e.g. 125050 -> "1250.50", 10000 -> "100". */
@@ -207,7 +213,9 @@ fun centsToInputText(cents: Long): String {
  */
 fun formatMoney(cents: Long): String {
     val negative = cents < 0
-    val abs = if (negative) -cents else cents
+    // Long.MIN_VALUE has no positive counterpart; clamp instead of wrapping.
+    val abs = if (cents == Long.MIN_VALUE) Long.MAX_VALUE
+        else if (negative) -cents else cents
     val pounds = abs / 100
     val rest = (abs % 100).toInt()
     val grouped = pounds.toString().reversed().chunked(3)

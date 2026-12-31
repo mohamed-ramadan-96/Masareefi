@@ -102,6 +102,19 @@ private enum class Tab(val label: String) {
 val LocalAmountsHidden = compositionLocalOf { true }
 
 /**
+ * LazyColumn item keys, namespaced by row type. Bills and expenses share
+ * the month tab's LazyColumn but live in different tables, so their
+ * autoincrement ids collide (first bill id=1, first expense id=1) and
+ * Compose crashes on the duplicate key — on every launch, since the rows
+ * persist. The prefix keeps every key in a list unique.
+ */
+internal fun expenseItemKey(id: Long): String = "expense-$id"
+internal fun billItemKey(id: Long): String = "bill-$id"
+internal fun monthItemKey(monthKey: String): String = "month-$monthKey"
+internal fun flowItemKey(id: Long): String = "flow-$id"
+internal fun templateItemKey(id: Long): String = "template-$id"
+
+/**
  * Every displayed amount goes through here: masked while the eye is
  * closed, so no list/summary/dialog leaks a number. Typing fields keep
  * their raw text (that is the user's own action).
@@ -398,7 +411,7 @@ private fun MonthTab(
         if (data.expenses.isEmpty()) {
             item { EmptyHint("لسه مفيش مصاريف متغيرة الشهر ده.") }
         }
-        items(data.expenses, key = { it.id }, contentType = { "expense" }) { expense ->
+        items(data.expenses, key = { expenseItemKey(it.id) }, contentType = { "expense" }) { expense ->
             Card(elevation = flatCardElevation()) {
                 Row(
                     Modifier
@@ -423,7 +436,7 @@ private fun MonthTab(
         if (data.bills.isEmpty()) {
             item { EmptyHint("مفيش فواتير ثابتة. ضيفها من الإعدادات.") }
         }
-        items(data.bills, key = { it.id }, contentType = { "bill" }) { bill ->
+        items(data.bills, key = { billItemKey(it.id) }, contentType = { "bill" }) { bill ->
             BillCard(
                 bill = bill,
                 paidCents = data.paidCents(bill),
@@ -718,7 +731,7 @@ private fun HistoryTab(viewModel: MainViewModel, openMonth: (YearMonth) -> Unit)
         if (history.months.isEmpty()) {
             item { EmptyHint("لسه مفيش شهور متسجلة.") }
         }
-        items(history.months, key = { it.monthKey }, contentType = { "month" }) { month ->
+        items(history.months, key = { monthItemKey(it.monthKey) }, contentType = { "month" }) { month ->
             val period = parseMonthKey(month.monthKey)
             val bills = billsByMonth[month.monthKey] ?: emptyList()
             val expenses = expensesByMonth[month.monthKey] ?: emptyList()
@@ -881,7 +894,7 @@ private fun SavingsTab(viewModel: MainViewModel) {
         if (savingsFlows.isEmpty()) {
             item { EmptyHint("لسه مفيش حركات. حوّل من متبقي الشهر أو ضيف دخل إضافي للتحويشة.") }
         }
-        items(savingsFlows, key = { it.id }, contentType = { "flow" }) { flow ->
+        items(savingsFlows, key = { flowItemKey(it.id) }, contentType = { "flow" }) { flow ->
             Card(elevation = flatCardElevation()) {
                 Row(
                     Modifier
@@ -1251,7 +1264,7 @@ private fun BillsScreen(
         if (templates.isEmpty()) {
             item { EmptyHint("لسه مفيش فواتير ثابتة. ضيف أول فاتورة.") }
         }
-        items(templates, key = { it.id }, contentType = { "template" }) { template ->
+        items(templates, key = { templateItemKey(it.id) }, contentType = { "template" }) { template ->
             Card(elevation = flatCardElevation()) {
                 Row(
                     Modifier

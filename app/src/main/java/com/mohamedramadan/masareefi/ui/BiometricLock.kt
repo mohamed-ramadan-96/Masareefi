@@ -68,10 +68,14 @@ object AppLock {
     /** Live toggle state, so the gate and settings stay in sync. */
     val enabledFlow: StateFlow<Boolean> = _enabledFlow.asStateFlow()
 
-    fun isEnabled(context: Context): Boolean =
+    /** Pure read, no side effects — safe to call during composition. */
+    fun isEnabledStored(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getBoolean(KEY_ENABLED, false)
-            .also { _enabledFlow.value = it }
+
+    /** Re-reads the stored toggle into [enabledFlow]. Call from effects/lifecycle, not composition. */
+    fun isEnabled(context: Context): Boolean =
+        isEnabledStored(context).also { _enabledFlow.value = it }
 
     fun setEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -113,7 +117,11 @@ object AppLock {
             .setSubtitle("استخدم بصمتك أو رمز قفل الموبايل")
             .setAllowedAuthenticators(authenticators)
             .build()
-        prompt.authenticate(info)
+        // authenticate() commits a fragment; if the activity state was
+        // already saved it throws IllegalStateException. Never let the
+        // lock screen crash the app — surface it as an error instead.
+        runCatching { prompt.authenticate(info) }
+            .onFailure { onError(it.message ?: "تعذر فتح قفل البصمة.") }
     }
 }
 
@@ -122,8 +130,18 @@ object AppLock {
 fun LockGate(content: @Composable () -> Unit) {
     val context = LocalContext.current
     val activity = context as? FragmentActivity
-    val enabled by AppLock.enabledFlow.collectAsStateWithLifecycle()
-    var locked by remember { mutableStateOf(AppLock.isEnabled(context)) }
+    val flowEnabled by AppLock.enabledFlow.collectAsStateWithLifecycle()
+    // Until the shared flow is synced (in an effect, not during
+    // composition), trust the stored value so a locked app never flashes
+    // its content on the first frame.
+    val storedEnabled = remember { AppLock.isEnabledStored(context) }
+    var synced by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        AppLock.isEnabled(context)
+        synced = true
+    }
+    val enabled = if (synced) flowEnabled else storedEnabled
+    var locked by remember { mutableStateOf(storedEnabled) }
     var backgroundedAt by remember { mutableLongStateOf(0L) }
     var error by remember { mutableStateOf<String?>(null) }
 
