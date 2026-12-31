@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
@@ -109,6 +110,22 @@ val LocalAmountsHidden = compositionLocalOf { true }
 fun moneyText(cents: Long): String =
     if (LocalAmountsHidden.current) "•••• جنيه" else formatMoney(cents)
 
+/** Eye toggle for hiding/showing every amount. 48dp tap target. */
+@Composable
+private fun AmountsEyeButton(amountsHidden: Boolean, onToggle: () -> Unit) {
+    IconButton(onClick = onToggle, modifier = Modifier.size(48.dp)) {
+        Icon(
+            if (amountsHidden) Icons.Filled.VisibilityOff
+            else Icons.Filled.Visibility,
+            contentDescription = if (amountsHidden) {
+                "إظهار المبالغ"
+            } else {
+                "إخفاء المبالغ"
+            }
+        )
+    }
+}
+
 @Composable
 fun MasareefiApp(viewModel: MainViewModel) {
     var tab by remember { mutableStateOf(Tab.MONTH) }
@@ -118,9 +135,11 @@ fun MasareefiApp(viewModel: MainViewModel) {
     CompositionLocalProvider(LocalAmountsHidden provides amountsHidden) {
     Scaffold(
         topBar = {
+            // Edge-to-edge: keep the header below the status bar.
             Row(
                 Modifier
                     .fillMaxWidth()
+                    .statusBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -130,16 +149,12 @@ fun MasareefiApp(viewModel: MainViewModel) {
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
-                IconButton(onClick = { amountsHidden = !amountsHidden }) {
-                    Icon(
-                        if (amountsHidden) Icons.Filled.VisibilityOff
-                        else Icons.Filled.Visibility,
-                        contentDescription = if (amountsHidden) {
-                            "إظهار المبالغ"
-                        } else {
-                            "إخفاء المبالغ"
-                        }
-                    )
+                // On the month tab the eye lives beside the remaining
+                // amount in the summary card; other tabs keep it here.
+                if (tab != Tab.MONTH) {
+                    AmountsEyeButton(amountsHidden) {
+                        amountsHidden = !amountsHidden
+                    }
                 }
             }
         },
@@ -178,7 +193,12 @@ fun MasareefiApp(viewModel: MainViewModel) {
                 .padding(padding)
         ) {
             when (tab) {
-                Tab.MONTH -> MonthTab(viewModel, goToSettings = { tab = Tab.SETTINGS })
+                Tab.MONTH -> MonthTab(
+                    viewModel,
+                    goToSettings = { tab = Tab.SETTINGS },
+                    amountsHidden = amountsHidden,
+                    onToggleAmounts = { amountsHidden = !amountsHidden }
+                )
                 Tab.HISTORY -> HistoryTab(viewModel, openMonth = { period ->
                     viewModel.selectPeriod(period)
                     tab = Tab.MONTH
@@ -210,7 +230,12 @@ private fun flatCardElevation(): CardElevation =
 
 
 @Composable
-private fun MonthTab(viewModel: MainViewModel, goToSettings: () -> Unit) {
+private fun MonthTab(
+    viewModel: MainViewModel,
+    goToSettings: () -> Unit,
+    amountsHidden: Boolean,
+    onToggleAmounts: () -> Unit
+) {
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val templates by viewModel.templates.collectAsStateWithLifecycle()
@@ -311,16 +336,23 @@ private fun MonthTab(viewModel: MainViewModel, goToSettings: () -> Unit) {
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("المتبقي الحالي", style = MaterialTheme.typography.labelLarge)
-                    Text(
-                        moneyText(summary.remainingCents),
-                        style = MaterialTheme.typography.headlineLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = if (summary.remainingCents < 0) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        }
-                    )
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            moneyText(summary.remainingCents),
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.headlineLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = if (summary.remainingCents < 0) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            }
+                        )
+                        AmountsEyeButton(amountsHidden, onToggleAmounts)
+                    }
                     SummaryRow(
                         if (data.month?.overrideAmountCents != null) {
                             "مبلغ الشهر ده"
