@@ -334,10 +334,10 @@ private fun MonthTab(viewModel: MainViewModel, goToSettings: () -> Unit) {
                         } ?: 0,
                         onClick = { showEditMonthAmount = true }
                     )
-                    if (data.month?.overrideAmountCents != null) {
+                    data.month?.takeIf { it.overrideAmountCents != null }?.let { month ->
                         Text(
                             "معدّل للشهر ده بس — الافتراضي " +
-                                moneyText(data.month.monthlyAmountCents),
+                                moneyText(month.monthlyAmountCents),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
