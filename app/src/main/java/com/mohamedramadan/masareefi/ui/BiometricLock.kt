@@ -18,6 +18,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -199,6 +200,9 @@ fun LockGate(content: @Composable () -> Unit) {
 
     LaunchedEffect(Unit) { if (canAuth) unlock() }
 
+    // Surface paints the themed background: without it the lock screen
+    // showed the light window background even in dark mode.
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
     Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -235,6 +239,7 @@ fun LockGate(content: @Composable () -> Unit) {
                 }) { Text("إيقاف القفل والدخول") }
             }
         }
+    }
     }
 }
 
