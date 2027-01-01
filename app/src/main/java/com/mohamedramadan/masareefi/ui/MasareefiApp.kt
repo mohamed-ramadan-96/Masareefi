@@ -335,6 +335,7 @@ private fun MonthTab(
         if (isEmptySetup && isCurrentMonth) {
             item {
                 Card(
+                    modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.primaryContainer
                     )
@@ -360,6 +361,7 @@ private fun MonthTab(
         // Summary
         item {
             Card(
+                modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.primaryContainer
                 )
@@ -425,7 +427,14 @@ private fun MonthTab(
                 }
             }
         }
-        if (data.expenses.isEmpty()) {
+        // Transfers to savings (and back / extra income) stay visible here
+        // so the month page explains where the money went.
+        val monthFlows = data.flows.filter {
+            it.type == FlowType.TO_SAVINGS ||
+                it.type == FlowType.FROM_SAVINGS_TO_MONTH ||
+                it.type == FlowType.EXTRA_INCOME_MONTH
+        }
+        if (data.expenses.isEmpty() && monthFlows.isEmpty()) {
             item { EmptyHint("لسه مفيش مصاريف متغيرة الشهر ده.") }
         }
         items(data.expenses, key = { expenseItemKey(it.id) }, contentType = { "expense" }) { expense ->
@@ -444,6 +453,40 @@ private fun MonthTab(
                     IconButton(onClick = { viewModel.deleteExpense(expense) }) {
                         Icon(Icons.Filled.Delete, contentDescription = "حذف")
                     }
+                }
+            }
+        }
+
+        items(monthFlows, key = { flowItemKey(it.id) }, contentType = { "flow" }) { flow ->
+            Card(elevation = flatCardElevation()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Filled.Savings,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.secondary
+                    )
+                    Spacer(Modifier.size(10.dp))
+                    Text(
+                        when (flow.type) {
+                            FlowType.TO_SAVINGS -> "راح للتحويشة"
+                            FlowType.FROM_SAVINGS_TO_MONTH -> "رجع من التحويشة"
+                            else -> "دخل إضافي"
+                        },
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                    val incoming = flow.type != FlowType.TO_SAVINGS
+                    Text(
+                        (if (incoming) "+ " else "− ") + moneyText(flow.amountCents),
+                        fontWeight = FontWeight.Bold,
+                        color = if (incoming) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.secondary
+                    )
                 }
             }
         }
@@ -867,6 +910,7 @@ private fun SavingsTab(viewModel: MainViewModel) {
         }
         item {
             Card(
+                modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.secondaryContainer
                 )
