@@ -136,6 +136,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Called when the app returns to the foreground. If the calendar month
+     * rolled over while the app sat in recents, move to the new month —
+     * unless the user is deliberately browsing an older month, which stays
+     * on screen. [onMonthChanged] fires only on an actual rollover.
+     */
+    fun refreshPeriodOnResume(onMonthChanged: () -> Unit) {
+        launchSafe {
+            val previous = _currentPeriod.value
+            val current = repo.ensureMonthsUpToCurrent()
+            if (previous != null && current != previous) {
+                _currentPeriod.value = current
+                if (_selectedPeriod.value == previous) {
+                    _selectedPeriod.value = current
+                }
+                onMonthChanged()
+            }
+        }
+    }
+
     fun selectPeriod(period: YearMonth) {
         _selectedPeriod.value = period
     }

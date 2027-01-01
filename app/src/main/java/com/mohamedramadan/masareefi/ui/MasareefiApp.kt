@@ -51,6 +51,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.compositionLocalOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -144,6 +148,19 @@ fun MasareefiApp(viewModel: MainViewModel) {
     var tab by remember { mutableStateOf(Tab.MONTH) }
     // Amounts start hidden on every app open; the eye reveals them.
     var amountsHidden by remember { mutableStateOf(true) }
+
+    // Returning from recents after a month rollover: jump to the new month
+    // (unless browsing an old one) and hide amounts again.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshPeriodOnResume { amountsHidden = true }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     CompositionLocalProvider(LocalAmountsHidden provides amountsHidden) {
     Scaffold(
