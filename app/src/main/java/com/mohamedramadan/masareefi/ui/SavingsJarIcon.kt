@@ -4,7 +4,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.PathData
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
@@ -25,7 +24,7 @@ val SavingsJarIcon: ImageVector
         path(
             fill = SolidColor(Color.Black),
             pathFillType = PathFillType.EvenOdd,
-            pathData = PathData {
+        ) {
                 moveTo(12f, 1.8f)
                 arcToRelative(3.4f, 3.4f, 0f, true, true, 0f, 6.8f)
                 arcToRelative(3.4f, 3.4f, 0f, true, true, 0f, -6.8f)
@@ -35,24 +34,22 @@ val SavingsJarIcon: ImageVector
                 arcToRelative(1.6f, 1.6f, 0f, true, false, 0f, -3.2f)
                 close()
             }
-        )
         // Jar rim.
         path(
             fill = SolidColor(Color.Black),
-            pathData = PathData {
+        ) {
                 moveTo(5.6f, 9.6f)
                 horizontalLineTo(18.4f)
                 verticalLineTo(11.4f)
                 horizontalLineTo(5.6f)
                 close()
             }
-        )
         // Jar body: slightly tapered, rounded bottom corners, with a
         // coin slot cut near the top (even-odd).
         path(
             fill = SolidColor(Color.Black),
             pathFillType = PathFillType.EvenOdd,
-            pathData = PathData {
+        ) {
                 moveTo(6.6f, 12.6f)
                 horizontalLineTo(17.4f)
                 lineTo(16.7f, 20.2f)
@@ -66,5 +63,4 @@ val SavingsJarIcon: ImageVector
                 horizontalLineTo(9.2f)
                 close()
             }
-        )
     }.build()
