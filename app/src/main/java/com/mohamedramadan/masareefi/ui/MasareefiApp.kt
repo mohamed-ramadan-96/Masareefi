@@ -24,7 +24,6 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -205,7 +204,7 @@ fun MasareefiApp(viewModel: MainViewModel) {
                 NavigationBarItem(
                     selected = tab == Tab.SAVINGS,
                     onClick = { tab = Tab.SAVINGS },
-                    icon = { Icon(Icons.Filled.Savings, contentDescription = null) },
+                    icon = { Icon(SavingsJarIcon, contentDescription = null) },
                     label = { Text(Tab.SAVINGS.label) }
                 )
                 NavigationBarItem(
@@ -466,7 +465,7 @@ private fun MonthTab(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        Icons.Filled.Savings,
+                        SavingsJarIcon,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.secondary
                     )
