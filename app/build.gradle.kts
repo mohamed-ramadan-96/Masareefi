@@ -14,8 +14,8 @@ android {
         applicationId = "com.mohamedramadan.masareefi"
         minSdk = 24
         targetSdk = 36
-        versionCode = 16
-        versionName = "0.2.14"
+        versionCode = 18
+        versionName = "0.2.16"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
